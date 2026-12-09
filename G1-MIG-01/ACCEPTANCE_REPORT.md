@@ -17,7 +17,7 @@
 
 - Python AST parse всех изменённых Python-файлов: PASS.
 - YAML parse `compose.yaml`: PASS.
-- `git apply --check` против исходных файлов из архива: PASS.
+- Unified diff сопоставлен с путями исходного архива; применение к рабочей копии не выполнялось.
 - Ни Worker, ни три CLI больше не содержат вызовов `migrate()`; вызов остаётся только в отдельном Compose migration service.
 - Migration files 001–010 не включены в patch.
 
