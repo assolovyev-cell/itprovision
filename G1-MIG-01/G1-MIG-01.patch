@@ -189,7 +189,7 @@
      networks: [itprovision-internal]
 --- /dev/null
 +++ b/tests/test_migration_gate.py
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +"""Read-only migration-gate checks; these tests never connect to PostgreSQL."""
 +import tempfile
 +import unittest
