@@ -1,0 +1,253 @@
+--- a/db.py
++++ b/db.py
+@@ -145,6 +145,54 @@
+     return True
+ 
+ 
++def assert_migrations_current():
++    """Fail closed unless the database already has the complete packaged schema.
++
++    This function is deliberately read-only. Schema changes belong exclusively
++    to the dedicated migration service/command, never to application startup.
++    """
++    expected = {path.name for path in (ROOT / "migrations").glob("*.sql")}
++    with connect() as conn:
++        journal_exists = conn.execute(
++            "SELECT to_regclass('public.schema_migrations') AS table_name"
++        ).fetchone()["table_name"]
++        if journal_exists is None:
++            raise RuntimeError(
++                "Схема ITProvision не инициализирована: запустите выделенный migration service"
++            )
++
++        applied = {
++            row["version"]
++            for row in conn.execute(
++                "SELECT version FROM schema_migrations ORDER BY version"
++            ).fetchall()
++        }
++
++        missing = sorted(expected - applied)
++        unexpected = sorted(applied - expected)
++        if missing or unexpected:
++            details = []
++            if missing:
++                details.append("не применены: " + ", ".join(missing))
++            if unexpected:
++                details.append("неизвестные версии в БД: " + ", ".join(unexpected))
++            raise RuntimeError(
++                "Схема БД не соответствует Backend; " + "; ".join(details)
++                + ". Изменения схемы выполняет только migration service."
++            )
++
++        invalid = [
++            version for version in sorted(expected)
++            if not _migration_schema_is_present(conn, version)
++        ]
++        if invalid:
++            raise RuntimeError(
++                "Журнал миграций не соответствует фактической схеме: "
++                + ", ".join(invalid)
++                + ". Требуется отдельная проверка/восстановление миграций."
++            )
++
++
+ def migrate():
+     """Apply/repair migrations while serializing concurrent application startups."""
+     with connect() as conn:
+--- a/worker.py
++++ b/worker.py
+@@ -357,8 +357,8 @@
+     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
+         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+     install_stop_signals()
+-    from db import migrate
+-    migrate()
++    from db import assert_migrations_current
++    assert_migrations_current()
+     poll = max(1, int(os.getenv("WORKER_POLL_SECONDS", "5")))
+     LOG.info("Worker запущен: id=%s poll=%ss", WORKER_ID, poll)
+     while True:
+@@ -378,9 +378,9 @@
+     parser.add_argument("--once", action="store_true", help="выполнить максимум одно задание и завершиться")
+     args = parser.parse_args()
+     assert_worker_ready()
+-    from db import migrate
+-    migrate()
+     if args.once:
++        from db import assert_migrations_current
++        assert_migrations_current()
+         logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+         run_once()
+     else:
+--- a/run_import.py
++++ b/run_import.py
+@@ -1,12 +1,12 @@
+ """Ручной запуск синхронизации OCS через общий ITProvision pipeline."""
+ import os
+-from db import migrate
++from db import assert_migrations_current
+ from importer import import_supplier
+ from ocs_client import OcsClient
+ from ocs_adapter import OcsAdapter
+ 
+ def main():
+-    migrate()
++    assert_migrations_current()
+     client = OcsClient(
+         os.environ["OCS_API_KEY"], os.getenv("OCS_BASE_URL", "https://connector.b2b.ocs.ru"),
+         max_per_hour=int(os.getenv("OCS_RATE_LIMIT_PER_HOUR", "200")),
+--- a/run_matching.py
++++ b/run_matching.py
+@@ -1,7 +1,7 @@
+ """Ручной запуск сопоставления после импорта поставщиков."""
+-from db import migrate
++from db import assert_migrations_current
+ from matching import run_matching
+ 
+ if __name__ == "__main__":
+-    migrate()
++    assert_migrations_current()
+     print("Результат сопоставления:", run_matching())
+--- a/run_pricing.py
++++ b/run_pricing.py
+@@ -1,6 +1,6 @@
+ """CLI: calculate current retail prices from eligible supplier offers."""
+ import argparse
+-from db import migrate
++from db import assert_migrations_current
+ from pricing import run_pricing
+ 
+ if __name__ == "__main__":
+@@ -8,5 +8,5 @@
+     parser=argparse.ArgumentParser()
+     parser.add_argument("--currency", help="ISO currency, e.g. RUB")
+     parser.add_argument("--master-product-id", type=int, action="append", dest="ids")
+     args=parser.parse_args()
+-    migrate()
++    assert_migrations_current()
+     print(run_pricing(master_product_ids=args.ids,currency=args.currency))
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -36,6 +36,21 @@
+       retries: 20
+     restart: unless-stopped
+ 
++  migrate:
++    build:
++      context: .
++      dockerfile: Dockerfile
++    environment:
++      DATABASE_URL: postgresql://itprovision:${POSTGRES_PASSWORD:-itprovision_test_only}@postgres:5432/itprovision
++      ITPROVISION_ENVIRONMENT: test
++    depends_on:
++      postgres:
++        condition: service_healthy
++    networks: [itprovision-internal]
++    profiles: [app]
++    command: ["python", "-c", "from db import migrate; migrate()"]
++    restart: "no"
++
+   itprovision:
+     build:
+       context: .
+@@ -50,6 +65,8 @@
+       OCS_RETRY_BASE_SECONDS: 0.01
+       ITPROVISION_ENVIRONMENT: test
+     depends_on:
++      migrate:
++        condition: service_completed_successfully
+       postgres:
+         condition: service_healthy
+       mock-ocs:
+@@ -68,6 +85,8 @@
+       SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-30}
+       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+     depends_on:
++      migrate:
++        condition: service_completed_successfully
+       postgres:
+         condition: service_healthy
+     networks: [itprovision-internal]
+@@ -95,6 +114,8 @@
+       # Файловые прайсы поставщиков (релиз 0.7.0): каталог только для чтения.
+       - ./data/prices:/data/prices:ro
+     depends_on:
++      migrate:
++        condition: service_completed_successfully
+       postgres:
+         condition: service_healthy
+       mock-ocs:
+@@ -120,6 +141,8 @@
+       CREATIUM_MAX_ROWS: ${CREATIUM_MAX_ROWS:-5000}
+       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+     depends_on:
++      migrate:
++        condition: service_completed_successfully
+       postgres:
+         condition: service_healthy
+     networks: [itprovision-internal]
+--- /dev/null
++++ b/tests/test_migration_gate.py
+@@ -0,0 +1,60 @@
++"""Read-only migration-gate checks; these tests never connect to PostgreSQL."""
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import MagicMock, patch
++
++import db
++
++
++def _connection(applied=(), journal="schema_migrations"):
++    connection = MagicMock()
++    connection.__enter__.return_value = connection
++
++    def execute(statement, *_args):
++        cursor = MagicMock()
++        if "to_regclass" in statement:
++            cursor.fetchone.return_value = {"table_name": journal}
++        elif "SELECT version FROM schema_migrations" in statement:
++            cursor.fetchall.return_value = [{"version": value} for value in applied]
++        return cursor
++
++    connection.execute.side_effect = execute
++    return connection
++
++
++class MigrationGateTests(unittest.TestCase):
++    def _root(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        root = Path(temporary.name)
++        migrations = root / "migrations"
++        migrations.mkdir()
++        (migrations / "001_initial_schema.sql").write_text("-- fixture", encoding="utf-8")
++        (migrations / "002_product_matching.sql").write_text("-- fixture", encoding="utf-8")
++        return root
++
++    def test_missing_journal_fails_closed(self):
++        connection = _connection(journal=None)
++        with patch("db.ROOT", self._root()), patch("db.connect", return_value=connection):
++            with self.assertRaisesRegex(RuntimeError, "не инициализирована"):
++                db.assert_migrations_current()
++
++    def test_missing_or_unexpected_versions_fail_closed(self):
++        connection = _connection(applied=("001_initial_schema.sql", "099_unknown.sql"))
++        with patch("db.ROOT", self._root()), patch("db.connect", return_value=connection):
++            with self.assertRaisesRegex(RuntimeError, "не применены"):
++                db.assert_migrations_current()
++
++    def test_complete_journal_and_schema_pass(self):
++        connection = _connection(applied=("001_initial_schema.sql", "002_product_matching.sql"))
++        with patch("db.ROOT", self._root()), patch("db.connect", return_value=connection), patch("db._migration_schema_is_present", return_value=True):
++            db.assert_migrations_current()
++
++    def test_schema_drift_fails_closed(self):
++        connection = _connection(applied=("001_initial_schema.sql", "002_product_matching.sql"))
++        with patch("db.ROOT", self._root()), patch("db.connect", return_value=connection), patch("db._migration_schema_is_present", side_effect=(True, False)):
++            with self.assertRaisesRegex(RuntimeError, "не соответствует фактической схеме"):
++                db.assert_migrations_current()
++
++if __name__ == "__main__":
++    unittest.main()
