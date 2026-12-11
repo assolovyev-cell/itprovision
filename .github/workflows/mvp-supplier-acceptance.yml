@@ -1,7 +1,7 @@
 name: MVP supplier PostgreSQL acceptance
 on:
   pull_request:
-    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03, feature/mvp-finance-04]
+    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03, feature/mvp-finance-04, feature/mvp-fx-05]
     paths:
       - '**.py'
       - '.github/workflows/mvp-supplier-acceptance.yml'
@@ -62,6 +62,16 @@ jobs:
         run: python -m tests.install_finance_test_schema
       - name: Finance integration acceptance
         run: python -m unittest -v tests.test_tax_calculator tests.test_finance_integration tests.finance_postgres_integration
+      - name: Apply pinned FX candidate on disposable PostgreSQL
+        env:
+          PGPASSWORD: ci_ephemeral_admin_only
+          ITPROVISION_FX_CANDIDATE_SHA256: 7ec8d46f2fb5140d55092e7b0bca70d3a824244db6400b28a54cea966d3f11ee
+        run: |
+          set -euo pipefail
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c 'GRANT CREATE ON DATABASE itprovision_test TO itprovision_test_runner'
+          python -m migration_service --apply-fx-candidate
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON DATABASE itprovision_test FROM itprovision_test_runner'
+          python -m unittest -v tests.fx_candidate_postgres
 
   finance-migration-gate:
     runs-on: ubuntu-latest
