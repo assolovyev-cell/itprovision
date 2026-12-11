@@ -314,7 +314,8 @@ class MappedPriceAdapter:
         self.profile = ImportProfile.model_validate(profile)
         self.profile_code = self.profile.version
         self.full_snapshot = self.profile.snapshot
-        self.path = Path(folder) / self.profile.file_name
+        self.source_filename = self.profile.file_name
+        self.path = Path(folder) / self.source_filename
         self.city = city
         self.batch = None
 
