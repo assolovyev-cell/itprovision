@@ -85,6 +85,36 @@ class ProfitabilityTests(unittest.TestCase):
                 input_vat_recoverable=None,
             )
 
+    def test_owner_three_vat_scenarios_net_and_gross_quotes(self):
+        for rate, payment, balance in (("0","100000","26400"),("0.05","105000","21400"),("0.22","122000","4400")):
+            for includes_vat in (False, True):
+                with self.subTest(rate=rate, includes_vat=includes_vat):
+                    r = self.base(selling_price_incl_vat=D("146400"),
+                        procurement_price=D(payment if includes_vat else "100000"),
+                        procurement_price_includes_vat=includes_vat,
+                        input_vat_rate=D(rate), input_vat_recoverable=True)
+                    self.assertEqual(r.supplier_payment, D(payment))
+                    self.assertEqual(r.procurement_ex_vat, D("100000"))
+                    self.assertEqual(r.output_vat, D("26400"))
+                    self.assertEqual(r.input_vat, D(payment)-D("100000"))
+                    self.assertEqual(r.estimated_vat_balance, D(balance))
+                    self.assertEqual(r.estimated_net_profit, D("15000"))
+                    self.assertEqual(r.commercial_margin_percent, D("16.67"))
+                    self.assertEqual(r.estimated_net_profitability_percent, D("12.50"))
+                    self.assertTrue(r.tax_data_complete)
+
+    def test_unknown_rate_is_not_no_vat(self):
+        r = self.base()
+        self.assertFalse(r.tax_data_complete)
+        self.assertIsNone(r.estimated_vat_balance)
+
+    def test_nonrecoverable_exclusive_quote_includes_charged_vat_in_cost(self):
+        r = self.base(procurement_price=D("700"), input_vat_rate=D("0.05"),
+                      input_vat_recoverable=False)
+        self.assertEqual(r.supplier_payment, D("735"))
+        self.assertEqual(r.procurement_cost_for_profit, D("735"))
+        self.assertEqual(r.estimated_vat_balance, D("220"))
+
     def test_loss_does_not_create_negative_estimated_profit_tax(self):
         result = self.base(procurement_price=D("1200.00"))
         self.assertEqual(result.profit_before_tax, D("-200.00"))
