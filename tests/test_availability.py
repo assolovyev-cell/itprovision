@@ -36,6 +36,7 @@ class AvailabilityTests(unittest.TestCase):
                              (None, "qualitative", level, "confirmed-2"))
             self.assertEqual(normalize_availability(raw, "3logic", "availability").status, "unknown")
         self.assertEqual(normalize_availability("", "3logic", "availability", config).status, "absent")
+        self.assertEqual(normalize_availability(None, "3logic", "availability", config).status, "unknown")
         self.assertEqual(normalize_availability("", "servers_stock", "stock").status, "unknown")
         self.assertEqual(normalize_availability("-", "3logic", "availability").status, "absent")
         for marker in ("*", "**", "***"):

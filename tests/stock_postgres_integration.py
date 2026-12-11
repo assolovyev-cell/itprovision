@@ -2,6 +2,7 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import json
 import unittest
 from unittest.mock import patch
 
@@ -30,7 +31,7 @@ class QualityFeed(FixtureFeed):
 
 class StockPostgresIntegration(unittest.TestCase):
     def test_nullable_quality_mixed_stock_moq_and_recovery(self):
-        from creatium_connector import _eligible_offers, _public_quantity
+        from creatium_connector import _eligible_offers, _public_quantity, build_response
         from db import connect, require_test_target
         from importer import import_supplier
         from matching import run_matching
@@ -47,11 +48,26 @@ class StockPostgresIntegration(unittest.TestCase):
         master = product["master_product_id"]
         saved = product["source_payload"]["availability_v1"][city]["Q"]
         self.assertEqual((saved["raw"], saved["quantity_kind"]), ("**", "qualitative"))
+        with connect() as conn:
+            category = conn.execute("""INSERT INTO master_categories(code,name,publish_enabled)
+              VALUES ('stock-ci','Stock CI',TRUE) RETURNING id""").fetchone()["id"]
+            conn.execute("INSERT INTO master_product_categories(master_product_id,category_id) VALUES (%s,%s)",
+                         (master, category))
+            conn.execute("UPDATE publisher_settings SET enabled=TRUE WHERE id=1")
+        with patch.dict("os.environ", {"ITPROVISION_PUBLISH_QUALITATIVE_STOCK": "0"}), connect() as conn:
+            self.assertEqual(build_response(conn, "products", {"properties": {"master_product_id": str(master)}})
+                             ["rows"], [])
         with patch.dict("os.environ", {"ITPROVISION_PUBLISH_QUALITATIVE_STOCK": "1"}):
             with connect() as conn:
                 now = datetime.now(timezone.utc)
                 row, = _eligible_offers(conn, master, now)
                 self.assertIsNone(_public_quantity(row))
+                payload = build_response(conn, "products", {"properties": {"master_product_id": str(master)}})
+                published, = json.loads(json.dumps(payload))["rows"]
+                self.assertIsNone(published["qty"])
+                self.assertEqual(published["in_stock"], "В наличии")
+                self.assertEqual(published["price_status"], "request")
+                self.assertNotIn("source_payload", published)
                 candidate, = _load_candidates(conn, master, now)[0]
                 self.assertIsNone(candidate.stock_quantity)
                 self.assertTrue(candidate.qualitative_stock)

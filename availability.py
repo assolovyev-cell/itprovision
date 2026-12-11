@@ -90,6 +90,8 @@ def normalize_availability(raw, profile, column, config=None):
     custom = (config or {}).get("columns", {})
     dictionary = custom.get(column, DEFAULTS.get(profile, {}).get(column, {}))
     version = config["version"] if column in custom else "builtin-1"
+    if raw is None:
+        return observation(raw, location_type, version)
     if key in dictionary:
         status, level = dictionary[key]
         return Availability(raw, status, "qualitative" if status == "available" else "unknown",
