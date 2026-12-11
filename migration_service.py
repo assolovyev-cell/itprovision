@@ -251,6 +251,9 @@ def main():
             with connect(purpose="integration", read_only=True) as conn:
                 snapshot = catalog(conn)
             print(json.dumps({"catalog_sha256": digest(snapshot), "catalog": snapshot}, ensure_ascii=False))
+        elif sys.argv[1:] == ["--apply-fx-candidate"]:
+            from fx_candidate import apply_candidate
+            apply_candidate()
         elif sys.argv[1:] == ["--apply-finance"]:
             LOG.info("Finance Gate: %s", run_finance())
         elif sys.argv[1:]:
