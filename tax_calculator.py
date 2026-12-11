@@ -52,7 +52,7 @@ def calculate_profitability(
     procurement_price: Decimal | str | int,
     procurement_price_includes_vat: bool,
     input_vat_rate: Optional[Decimal | str | int],
-    input_vat_recoverable: bool,
+    input_vat_recoverable: Optional[bool],
     direct_costs_ex_vat: Decimal | str | int = D("0"),
     profit_tax_rate: Decimal | str | int = D("0.25"),
 ) -> ProfitabilityResult:
@@ -73,17 +73,17 @@ def calculate_profitability(
     if not D("0") <= output_rate < D("1") or not D("0") <= profit_rate <= D("1"):
         raise ValueError("Ставки НДС и налога на прибыль должны быть в диапазоне 0..1")
 
-    if procurement_price_includes_vat:
+    if procurement_price_includes_vat and input_vat_recoverable is None:
+        raise ValueError("Неизвестен статус возмещения входного НДС")
+    if procurement_price_includes_vat and input_vat_recoverable:
         if input_vat_rate is None:
-            raise ValueError("Неизвестна ставка входного НДС при цене закупки с НДС")
+            raise ValueError("Неизвестна ставка входного НДС при возмещаемом НДС")
         input_rate = _decimal(input_vat_rate, "input_vat_rate")
         if not D("0") <= input_rate < D("1"):
             raise ValueError("Некорректная ставка входного НДС")
-        if input_vat_recoverable:
-            procurement_net = procurement / (D("1") + input_rate)
-        else:
-            procurement_net = procurement
+        procurement_net = procurement / (D("1") + input_rate)
     else:
+        # Non-recoverable or VAT-exclusive procurement remains a full cost.
         procurement_net = procurement
 
     with localcontext() as ctx:
