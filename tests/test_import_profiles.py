@@ -47,6 +47,13 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(batch.evidence["A"]["prices"]["order"]["rate"]["value"], "92.123456")
         self.assertEqual(batch.categories[offer.product.category_external_id].path, ("A", "B"))
 
+    def test_explicit_decimal_separator_preserves_three_fractional_digits(self):
+        profile = csv_profile(decimal_separator=",")
+        profile.prices["order"].rate.literal = "92,123456"
+        batch = preview((HEADER + ROW.replace("2,5", "2,555")).encode(), profile, "test", "City")
+        self.assertEqual(batch.issues, [])
+        self.assertEqual(batch.offers["A"].stock[0].quantity, Decimal("2.555"))
+
     def test_quarantine_duplicates_wrong_shape_and_negative_values(self):
         text = HEADER + ROW + ROW.replace('10,13', '15')
         text += "B;Wrong;шт;A;20%;-1;100;2\nC;Wrong;шт;A;20%;1;100;-2\nD;Too few\n"

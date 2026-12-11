@@ -105,3 +105,17 @@ class NewImportSamples(unittest.TestCase):
         value = lines[line-1][start:end]
         lines[line-1] = lines[line-1][:start] + escape(value) + lines[line-1][end:]
         return preview("".join(lines).encode(), profile, "sample", "City")
+
+
+@unittest.skipUnless(os.getenv("ITPROVISION_PRICE_DIR"), "private XLS sample not configured")
+class LegacyXlsMappedSample(unittest.TestCase):
+    def test_xls_position_mapping_accepts_repeated_headers(self):
+        path, = list(Path(os.environ["ITPROVISION_PRICE_DIR"]).glob("Stock*.xls"))
+        profile = ImportProfile.model_validate({
+            "version": "xls-sample-1", "file_name": path.name, "format": "xls", "sheet": "Stocks", "header_row": 4,
+            "fields": {"id": {"column": 2}, "name": {"column": 3}, "brand": {"column": 1}},
+            "prices": {"order": {"amount": {"column": 5}}},
+            "stocks": [{"location": literal("MSK"), "value": {"column": 9}}]})
+        batch = preview(path.read_bytes(), profile, "sample", "City")
+        self.assertGreater(len(batch.offers), 2000)
+        self.assertTrue(any(offer.prices for offer in batch.offers.values()))

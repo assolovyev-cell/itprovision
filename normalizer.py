@@ -94,7 +94,7 @@ def parse_int(value) -> Optional[int]:
     return int(number) if number is not None and number == number.to_integral_value() else None
 
 
-def parse_money(value) -> Optional[tuple[Decimal, str]]:
+def parse_money(value, *, number_parser=parse_decimal) -> Optional[tuple[Decimal, str]]:
     """Сумма и валюта из строки вида `1000,00 EUR` или `948.41` + код валюты."""
     text = clean_text(value)
     if not text:
@@ -102,7 +102,7 @@ def parse_money(value) -> Optional[tuple[Decimal, str]]:
     match = re.match(r"^(?P<num>[0-9\s.,+-]+?)\s*(?P<cur>[A-Za-zА-Яа-я]{3,4}\.?|[$€₽])?$", text)
     if not match:
         return None
-    amount = parse_decimal(match.group("num"))
+    amount = number_parser(match.group("num"))
     if amount is None:
         return None
     raw_currency = (match.group("cur") or "").upper()

@@ -117,6 +117,7 @@ def read_source(raw, profile):
                  for source in (price.amount, price.currency, price.rate, price.vat_included) if source]
     mappings += [source for stock in profile.stocks for source in (stock.location, stock.value)]
     mandatory = {mapping.field for mapping in mappings if mapping.field}
+    positions = {mapping.column for mapping in mappings if mapping.column}
 
     def records():
         header = None
@@ -128,9 +129,9 @@ def read_source(raw, profile):
                 raise InputError("table_limit", number)
             if number == profile.header_row:
                 header = [cell.strip() for cell in cells]
-                if not any(header) or len(set(filter(None, header))) != len(list(filter(None, header))):
+                if not header or any(header.count(name) != 1 for name in mandatory if name in header):
                     raise InputError("invalid_header", number)
-                if not mandatory.issubset(header):
+                if not mandatory.issubset(header) or any(column > len(header) for column in positions):
                     raise InputError("mandatory_column_missing", number)
             elif number >= start and any(cells):
                 if header is None:
@@ -141,7 +142,9 @@ def read_source(raw, profile):
                 if is_csv and len(cells) != len(header) or len(cells) > len(header):
                     yield number, None, f"{len(cells)}/{len(header)}"
                 else:
-                    yield number, dict(zip(header, cells)), None
+                    mapped = dict(zip(header, cells))
+                    mapped.update(enumerate(cells, start=1))
+                    yield number, mapped, None
         if header is None:
             raise InputError("header_missing", profile.header_row)
     return None, records()

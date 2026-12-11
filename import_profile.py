@@ -18,13 +18,15 @@ class ProfileModel(BaseModel):
 
 class SourceValue(ProfileModel):
     field: str | None = Field(default=None, min_length=1, max_length=160)
+    column: int | None = Field(default=None, ge=1, le=128)
     literal: str | None = Field(default=None, max_length=500)
     root: bool = False
+    required: bool = False
 
     @model_validator(mode="after")
     def check_source(self):
-        if (self.field is None) == (self.literal is None) or self.root and self.field is None:
-            raise ValueError("Укажите field либо literal")
+        if sum(value is not None for value in (self.field, self.column, self.literal)) != 1 or self.root and self.field is None:
+            raise ValueError("Укажите field, column или literal")
         return self
 
 
@@ -67,6 +69,7 @@ class ImportProfile(ProfileModel):
     format: Literal["xls", "xlsx", "csv", "xml", "yml"]
     encoding: Literal["utf-8", "utf-8-sig", "cp1251", "cp866", "utf-16"] = "utf-8-sig"
     delimiter: Literal[",", ";", "\t", "|"] = ";"
+    decimal_separator: Literal[".", ","] | None = None
     quotechar: Literal['"', "'"] = '"'
     sheet: str | None = Field(default=None, max_length=100)
     header_row: int = Field(default=1, ge=1, le=MAX_ROWS)
@@ -93,11 +96,22 @@ class ImportProfile(ProfileModel):
                 or any(ord(char) < 32 for char in self.file_name)
                 or file.suffix.lower().lstrip(".") not in suffixes):
             raise ValueError("Ожидается имя файла подходящего формата без пути")
-        if any(self.fields.get(key) is None or self.fields[key].field is None for key in ("id", "name")):
+        if any(self.fields.get(key) is None or self.fields[key].field is None and self.fields[key].column is None for key in ("id", "name")):
             raise ValueError("Обязательны колонки id и name")
         if self.snapshot and self.expected_count is None:
             raise ValueError("Полный снимок требует expected_count")
+        mappings = [*self.fields.values(), *self.properties.values()]
+        mappings.extend(source for price in self.prices.values()
+                        for source in (price.amount, price.currency, price.rate, price.vat_included) if source)
+        mappings.extend(source for stock in self.stocks for source in (stock.location, stock.value))
         if self.format in {"xml", "yml"}:
+            if self.categories:
+                mappings.extend(source for source in (self.categories.id, self.categories.name, self.categories.parent) if source)
+            if self.rates:
+                mappings.extend((self.rates.currency, self.rates.rate))
+            if any(mapping.column is not None or mapping.field is not None and not XML_PATH.fullmatch(mapping.field)
+                   for mapping in mappings):
+                raise ValueError("Для XML/YML используйте простой путь к элементу или атрибуту")
             if not self.rows or not self.root_tag or self.format == "yml" and self.root_tag != "yml_catalog":
                 raise ValueError("Для XML/YML требуются root_tag и rows")
             for path in [self.rows, *(s.collection for s in self.stocks if s.collection),
@@ -106,6 +120,8 @@ class ImportProfile(ProfileModel):
                     raise ValueError("Некорректный путь коллекции XML")
         elif self.rows or self.root_tag or self.categories or self.rates or any(s.collection for s in self.stocks):
             raise ValueError("Коллекции доступны только для XML/YML")
+        if self.format not in {"xml", "yml"} and any(mapping.root for mapping in mappings):
+            raise ValueError("Корневой селектор доступен только для XML/YML")
         if self.data_start is not None and self.data_start <= self.header_row:
             raise ValueError("data_start должен следовать после header_row")
         if any(unit not in {"шт", "м", "бухта", "упак"} for unit in self.unit_map.values()):

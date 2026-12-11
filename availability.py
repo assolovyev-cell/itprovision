@@ -96,7 +96,7 @@ def normalize_availability(raw, profile, column, config=None):
     return interpret_availability(raw, location_type, version, dictionary)
 
 
-def interpret_availability(raw, location_type, version, dictionary):
+def interpret_availability(raw, location_type, version, dictionary, *, number_parser=parse_decimal):
     key = clean_text(raw).casefold()
     if raw is None:
         return observation(raw, location_type, version)
@@ -108,7 +108,7 @@ def interpret_availability(raw, location_type, version, dictionary):
     bound = re.match(r"^(?:>=|>|≥)", key)
     lower_bound = bound is not None
     text = key[bound.end():].strip() if bound else key
-    quantity = parse_decimal(text)
+    quantity = number_parser(text)
     if quantity is not None and (quantity < 0 or lower_bound and quantity == 0):
         quantity = None
     return observation(raw, location_type, version, quantity=quantity, lower_bound=lower_bound)

@@ -2,6 +2,7 @@
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -49,10 +50,31 @@ def read_value(mapping, row, root):
     if mapping.literal is not None:
         return mapping.literal
     value = (xml_value(root if mapping.root else row, mapping.field)
-             if root is not None else row.get(mapping.field))
+             if root is not None else row.get(mapping.field or mapping.column))
     if value is not None and (len(value) > MAX_CELL or "\0" in value):
         raise FieldError(mapping.field, None, "invalid_field_text")
+    if mapping.required and not clean_text(value):
+        raise FieldError(mapping.field or mapping.column, value, "missing_required")
     return value
+
+
+def mapped_decimal(raw, separator):
+    if separator is None:
+        return parse_decimal(raw)
+    text = clean_text(raw)
+    parts = text.split(separator)
+    if len(parts) > 2 or len(parts) == 2 and not re.fullmatch(r"[0-9]+", parts[1]):
+        return None
+    other = "." if separator == "," else ","
+    integer = parts[0]
+    grouped = rf"[+-]?[0-9]{{1,3}}(?:{re.escape(other)}[0-9]{{3}})+"
+    if re.fullmatch(grouped, integer):
+        integer = integer.replace(other, "")
+    elif re.fullmatch(r"[+-]?[0-9]{1,3}( [0-9]{3})+", integer):
+        integer = integer.replace(" ", "")
+    elif not re.fullmatch(r"[+-]?[0-9]+", integer):
+        return None
+    return Decimal(integer + ("." + parts[1] if len(parts) == 2 else ""))
 
 
 def boolean(value, field):
@@ -120,7 +142,7 @@ def source_rates(root, profile):
     for row in rows:
         code = currency_code(read_value(mapping.currency, row, root), "rates.currency")
         raw = read_value(mapping.rate, row, root)
-        rate = parse_decimal(raw)
+        rate = mapped_decimal(raw, profile.decimal_separator)
         if code in rates or rate is None or rate <= 0:
             raise FieldError("rates.rate", raw, "invalid_or_duplicate_rate")
         rates[code] = {"raw": raw, "value": str(rate)}
@@ -128,6 +150,7 @@ def source_rates(root, profile):
 
 
 def map_offer(row, root, profile, supplier, city, categories, rates):
+    number = partial(mapped_decimal, separator=profile.decimal_separator)
     raw = {name: read_value(mapping, row, root) for name, mapping in profile.fields.items()}
     text = {name: clean_text(value) for name, value in raw.items()}
     key = normalize_sku(text["id"])
@@ -155,14 +178,14 @@ def map_offer(row, root, profile, supplier, city, categories, rates):
         raise FieldError("unit", raw["unit"], "unknown_unit")
     vat = None
     if text.get("vat_percent"):
-        vat = checked_number(parse_decimal(text["vat_percent"].removesuffix("%")), raw["vat_percent"],
+        vat = checked_number(number(text["vat_percent"].removesuffix("%")), raw["vat_percent"],
                              "vat_percent", scale=3, max_value=Decimal(101))
         if vat > 100:
             raise FieldError("vat_percent", raw["vat_percent"], "invalid_vat")
     period = {}
     for field in ("min_order_quantity", "multiplicity"):
         if text.get(field):
-            period[field] = checked_number(parse_decimal(text[field]), raw[field], field,
+            period[field] = checked_number(number(text[field]), raw[field], field,
                                            max_value=Decimal(10 ** 12))
             if period[field] == 0:
                 raise FieldError(field, raw[field], "invalid_order_quantity")
@@ -176,7 +199,7 @@ def map_offer(row, root, profile, supplier, city, categories, rates):
         value = read_value(mapping.amount, row, root)
         if not clean_text(value):
             continue
-        parsed = parse_money(value)
+        parsed = parse_money(value, number_parser=number)
         amount = checked_number(parsed[0] if parsed else None, value, f"prices.{price_type}.amount")
         raw_code = read_value(mapping.currency, row, root)
         code = currency_code(raw_code or parsed[1], f"prices.{price_type}.currency")
@@ -185,7 +208,7 @@ def map_offer(row, root, profile, supplier, city, categories, rates):
         rate = read_value(mapping.rate, row, root)
         rate_evidence = rates.get(code)
         if clean_text(rate):
-            parsed_rate = parse_decimal(rate)
+            parsed_rate = number(rate)
             if parsed_rate is None or parsed_rate <= 0:
                 raise FieldError(f"prices.{price_type}.rate", rate, "invalid_rate")
             rate_evidence = {"raw": rate, "value": str(parsed_rate)}
@@ -205,7 +228,7 @@ def map_offer(row, root, profile, supplier, city, categories, rates):
             location = clean_text(read_value(mapping.location, node, root))
             if not location or len(location) > 200 or location in stocks:
                 raise FieldError("stocks.location", location, "invalid_or_duplicate_location")
-            signal = interpret_availability(value, mapping.kind, profile.version, mapping.symbols)
+            signal = interpret_availability(value, mapping.kind, profile.version, mapping.symbols, number_parser=number)
             if signal.quantity is not None:
                 checked_number(signal.quantity, value, f"stocks.{location}")
             elif clean_text(value) and signal.status == "unknown" and clean_text(value).casefold() not in mapping.symbols:
