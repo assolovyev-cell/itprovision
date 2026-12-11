@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 import re
 
+from availability import observation
 from normalizer import CURRENCY_ALIASES, clean_text
 from typing import Optional, Sequence
 from ocs_client import OcsClient, OcsError
@@ -108,11 +109,15 @@ class OcsAdapter:
                 if not location_id or location_id in location_ids:
                     raise OcsError(200, "OCS: отсутствующий или повторяющийся идентификатор склада")
                 location_ids.add(location_id)
+                quantity = _decimal(qty.get("value"), "locations.quantity.value")
+                lower_bound = bool(_optional_bool(qty.get("isgreatthan"), "locations.quantity.isGreatThan"))
+                reserve = _optional_bool(loc.get("canreserve"), "locations.canReserve")
                 stock.append(SupplierStock(
                     location_id=location_id, location_type=_optional_text(loc.get("type")),
-                    description=_optional_text(loc.get("description")), quantity=_decimal(qty.get("value"), "locations.quantity.value"),
-                    quantity_is_lower_bound=bool(_optional_bool(qty.get("isgreatthan"), "locations.quantity.isGreatThan")),
-                    can_reserve=_optional_bool(loc.get("canreserve"), "locations.canReserve"),
+                    description=_optional_text(loc.get("description")), quantity=quantity,
+                    quantity_is_lower_bound=lower_bound, can_reserve=reserve,
+                    availability=observation(_optional_text(qty.get("value")), "warehouse", "ocs-v2",
+                                             quantity=quantity, lower_bound=lower_bound, can_reserve=reserve),
                     departure_date=_optional_text(loc.get("departuredate")), arrival_date=_optional_text(loc.get("arrivaldate")),
                     delivery_date=_optional_text(loc.get("deliverydate"))))
             result.append(SupplierOffer(

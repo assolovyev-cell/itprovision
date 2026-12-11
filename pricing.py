@@ -24,6 +24,7 @@ class OfferCandidate:
     must_keep_rrc: bool = False
     rrp: Optional[Decimal] = None
     rule: Optional[dict] = None
+    qualitative_stock: bool = False
 
 
 def _decimal(value, default=None):
@@ -158,6 +159,20 @@ def _observed_fresh(observed, now, ttl, last_seen=None):
     return seconds <= ttl * D(3600)
 
 
+# Shared with Publisher. Qualitative stock never contributes a numerical amount.
+AVAILABLE_STOCK_SQL = """
+    SELECT SUM(stock.quantity) AS quantity, BOOL_OR(stock.quantity_is_lower_bound) AS quantity_is_lower_bound,
+           MIN(stock.observed_at) AS observed_at, MAX(stock.observed_at) AS latest_at,
+           BOOL_OR(stock.quantity IS NULL) AS qualitative
+    FROM supplier_offer_stocks stock
+    WHERE stock.offer_id=o.id AND stock.observed_at>=o.last_seen_at
+      AND stock.can_reserve IS DISTINCT FROM FALSE
+      AND (stock.quantity>0 OR (stock.quantity IS NULL AND
+          (sp.source_payload->'availability_v1'->o.shipment_city->stock.location_id->>'status')='available'
+          AND (sp.source_payload->'availability_v1'->o.shipment_city->stock.location_id->>'quantity_kind')='qualitative'))
+"""
+
+
 def _load_candidates(conn, master_id, now):
     # The current table is unique by (offer_id, price_type), NOT by currency.
     # Filter time/currency before precedence. At most 2 procurement x 2 RRP rows per offer.
@@ -168,7 +183,7 @@ def _load_candidates(conn, master_id, now):
         p.id price_id, p.amount procurement_price, p.currency, p.price_type procurement_price_type, p.observed_at price_observed_at,
         r.id rrp_id, r.price_type rrp_type, r.amount rrp, r.observed_at rrp_observed_at,
         st.quantity stock_quantity, st.quantity_is_lower_bound, st.observed_at stock_observed_at,
-        st.latest_at stock_latest_at,
+        st.latest_at stock_latest_at, st.qualitative stock_qualitative,
         sp.id supplier_product_id, sp.vat_percent
       FROM supplier_products sp
       JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE
@@ -180,11 +195,7 @@ def _load_candidates(conn, master_id, now):
       LEFT JOIN supplier_categories sc ON sc.supplier_id=s.id AND sc.external_id=sp.category_external_id
       LEFT JOIN supplier_offer_prices r ON r.offer_id=o.id AND r.price_type IN ('end_user','end_user_web')
         AND r.currency=p.currency AND r.amount>0
-      LEFT JOIN LATERAL (SELECT SUM(quantity) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS quantity,
-        BOOL_OR(quantity_is_lower_bound) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS quantity_is_lower_bound,
-        MIN(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS observed_at,
-        MAX(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS latest_at
-        FROM supplier_offer_stocks WHERE offer_id=o.id AND observed_at>=o.last_seen_at) st ON TRUE
+      LEFT JOIN LATERAL (""" + AVAILABLE_STOCK_SQL + """) st ON TRUE
       WHERE mp.id=%s AND sp.is_active=TRUE AND o.available_for_order IS DISTINCT FROM FALSE
         AND (o.min_order_quantity IS NULL OR o.min_order_quantity<=1)
         AND (o.multiplicity IS NULL OR o.multiplicity<=1)
@@ -222,12 +233,14 @@ def _load_candidates(conn, master_id, now):
         quantity = _decimal(row["stock_quantity"])
         if quantity is not None and (not quantity.is_finite() or quantity < 0):
             stock_fresh = False
-        if row["available_for_order"] is None and not (stock_fresh and quantity is not None and quantity > 0):
+        qualitative = bool(stock_fresh and row.get("stock_qualitative"))
+        if row["available_for_order"] is None and not (qualitative or stock_fresh and quantity is not None and quantity > 0):
             continue
         c = OfferCandidate(row["offer_id"],row["supplier_id"],row["supplier_code"],currency,
             D(row["procurement_price"]), quantity if stock_fresh else None,
             stock_fresh, D(row["lead_time_days"]) if row["lead_time_days"] is not None else None,
-            D(row["reliability_score"]),row["supplier_priority"],bool(row["must_keep_rrc"]),D(row["rrp"]) if row["rrp"] is not None else None)
+            D(row["reliability_score"]),row["supplier_priority"],bool(row["must_keep_rrc"]),D(row["rrp"]) if row["rrp"] is not None else None,
+            qualitative_stock=qualitative)
         candidates.append(c); metadata.append((row,c))
     return candidates, metadata
 

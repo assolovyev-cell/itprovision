@@ -50,7 +50,13 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
           INSERT INTO suppliers(code,name,adapter_code,environment,config)
           VALUES (%s,%s,%s,%s,%s)
           ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name, adapter_code=EXCLUDED.adapter_code,
-            environment=EXCLUDED.environment, config=EXCLUDED.config, updated_at=now()
+            environment=EXCLUDED.environment,
+            config=(EXCLUDED.config - 'availability_profile') ||
+              CASE WHEN suppliers.config ? 'availability_profile'
+                   THEN jsonb_build_object('availability_profile', suppliers.config->'availability_profile')
+                   WHEN EXCLUDED.config ? 'availability_profile'
+                   THEN jsonb_build_object('availability_profile', EXCLUDED.config->'availability_profile')
+                   ELSE '{}'::jsonb END, updated_at=now()
           RETURNING id
         """, (adapter.supplier_code, getattr(adapter, "supplier_name", None) or ("OCS" if adapter.supplier_code == "ocs" else adapter.supplier_code.upper()),
               getattr(adapter, "adapter_code", None) or adapter.supplier_code,
@@ -90,6 +96,12 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                 """, (sid,p.external_id,p.mpn,p.brand,p.name,p.localized_name,p.product_name,p.gtin,p.category_external_id,
                       p.condition,p.warranty,p.vat_percent,p.country_code,jsonb(list(p.catalog_path)),p.weight_kg,
                       p.width_m,p.height_m,p.depth_m,p.volume_m3,p.units)).fetchone()
+                evidence = {stock.location_id or "": stock.availability.evidence()
+                            for stock in offer.stock if stock.availability is not None}
+                conn.execute("""UPDATE supplier_products SET source_payload=jsonb_set(
+                  source_payload, '{availability_v1}',
+                  COALESCE(source_payload->'availability_v1','{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb))
+                  WHERE id=%s""", (shipment_city, jsonb(evidence), prod["id"]))
                 offer_row = conn.execute("""
                   INSERT INTO supplier_offers(supplier_product_id,shipment_city,available_for_order,min_order_quantity,
                     multiplicity,must_keep_rrc,discount_b2b,last_seen_at)
