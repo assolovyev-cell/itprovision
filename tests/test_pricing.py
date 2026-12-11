@@ -43,3 +43,20 @@ class PricingTests(unittest.TestCase):
         self.assertEqual({x[2].currency for x in calculate_score(rows)},{"RUB","USD"})
 
 if __name__=="__main__": unittest.main(verbosity=2)
+
+
+class HalfEvenRoundingTests(unittest.TestCase):
+    def test_nearest_tie_rounds_to_even_step_index(self):
+        rule={"markup_percent":D("0"),"rounding_mode":"nearest","rounding_step":D("1")}
+        self.assertEqual(calculate_retail_price(D("10.50"),rule),D("10.00"))
+        self.assertEqual(calculate_retail_price(D("11.50"),rule),D("12.00"))
+
+    def test_nearest_non_tie_rounds_to_closest_step(self):
+        rule={"markup_percent":D("0"),"rounding_mode":"nearest","rounding_step":D("1")}
+        self.assertEqual(calculate_retail_price(D("10.49"),rule),D("10.00"))
+        self.assertEqual(calculate_retail_price(D("10.51"),rule),D("11.00"))
+
+    def test_half_even_respects_non_integer_step(self):
+        rule={"markup_percent":D("0"),"rounding_mode":"nearest","rounding_step":D("0.05")}
+        self.assertEqual(calculate_retail_price(D("1.025"),rule),D("1.00"))
+        self.assertEqual(calculate_retail_price(D("1.075"),rule),D("1.10"))
