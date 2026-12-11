@@ -189,3 +189,29 @@ def expired_evidence(*, timestamps, deadlines, now):
     if deadlines["settlement"] > MAX_SETTLEMENT_TTL or deadlines["market"] > MARKET_TTL:
         raise ValueError("evidence_deadline_exceeds_guard")
     return tuple(name for name in names if not fresh(timestamps.get(name), now, deadlines[name]))
+
+
+@dataclass(frozen=True)
+class RecoveryFence:
+    """One read-only D4 comparison token; the eventual writer must lock dependencies."""
+    target: tuple[int, str]
+    incident_epoch: int
+    generation: int
+    vector_id: str
+    activation_revision: int
+    preview_digest: str
+    dependencies_digest: str
+
+
+def recovery_conflicts(staged, current, *, staged_until, now, admin_authorized, live_proof):
+    """Diagnose stale confirmations. No state transition or release on success."""
+    conflicts = []
+    if admin_authorized is not True:
+        conflicts.append("admin_approval_required")
+    if staged_until.utcoffset() is None or now.utcoffset() is None or now >= staged_until:
+        conflicts.append("preview_expired")
+    if staged != current:
+        conflicts.append("recovery_fence_changed")
+    if live_proof is not True:
+        conflicts.append("live_proof_missing")
+    return tuple(conflicts)

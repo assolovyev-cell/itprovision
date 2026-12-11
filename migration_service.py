@@ -10,6 +10,7 @@ import re
 from psycopg import sql
 
 from migration_security import APP as APP_ROLE, verify_security
+from finance_profiles import FINANCE_VERSION
 
 from config_guard import cluster_id, database_target
 from db import ROOT, apply_migration_payloads, connect, migration_lock, migration_payloads, require_test_target
@@ -103,7 +104,6 @@ def implementation_digest():
     return digest({name: sha256((ROOT / name).read_bytes()).hexdigest() for name in files})
 
 
-FINANCE_VERSION = "MVP-FINANCE-04.sql"
 FINANCE_FILE = ROOT / "G1-MIG-01" / "candidates" / FINANCE_VERSION
 FINANCE_SHA256 = "7dd3fdf5e9e3b604c04e6b6dab525a15ddb30cd381dc3e5dbfaa78d314bbae32"
 FINANCE_TABLE = "finance_tax_profiles"

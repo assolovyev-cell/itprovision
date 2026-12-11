@@ -1,9 +1,11 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 import unittest
 
 from fx_controls import (PolicyVersion, MarketObservation, calculation_rate, convert_to_rub,
-                         resolve_vector, expired_evidence, emergency_reasons, recovery_stability)
+                         resolve_vector, expired_evidence, emergency_reasons, recovery_stability,
+                         RecoveryFence, recovery_conflicts)
 from pricing import _load_candidates
 from creatium_connector import _eligible_offers_bulk
 from tests.test_audit8_com_integration import Rows, raw, NOW
@@ -90,3 +92,17 @@ class FXControlsTests(unittest.TestCase):
         self.assertEqual([o.offer_id for o in candidates], [2])
         rows = _eligible_offers_bulk(Rows([rejected, supported]), [8], NOW)
         self.assertEqual([o["offer_id"] for o in rows[8]], [2])
+
+
+    def test_staged_recovery_invalidated_by_any_concurrent_dependency_change(self):
+        fence = RecoveryFence((4, "RUB"), 1, 2, "vector-a", 3, "preview-a", "deps-a")
+        args = dict(staged_until=NOW + timedelta(minutes=5), now=NOW, admin_authorized=True, live_proof=True)
+        self.assertEqual(recovery_conflicts(fence, fence, **args), ())
+        changes = dict(incident_epoch=2, generation=3, vector_id="vector-b", activation_revision=4,
+                       preview_digest="preview-b", dependencies_digest="deps-b", target=(5, "RUB"))
+        for key, value in changes.items():
+            current = replace(fence, **{key: value})
+            self.assertEqual(recovery_conflicts(fence, current, **args), ("recovery_fence_changed",))
+        self.assertEqual(recovery_conflicts(fence, fence, **(args | {"admin_authorized": False,
+            "now": args["staged_until"], "live_proof": False})),
+            ("admin_approval_required", "preview_expired", "live_proof_missing"))
