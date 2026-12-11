@@ -1,0 +1,65 @@
+ITProvision 0.6.3.1 — ОТЧЁТ ОБ ИСПРАВЛЕНИИ
+
+Основание
+---------
+Получен лог фактического запуска ITProvision 0.6.3 в Docker Desktop пользователя.
+Образ itprovision-tests собрался успешно. Из 39 unit-тестов 38 прошли,
+один завершился ошибкой:
+tests.test_supplier_registry.SupplierRegistryValidationTests.
+test_catch_up_skips_old_interval_slots
+
+Причина
+-------
+Функция next_after() в schedule_utils.py использовала APScheduler
+IntervalTrigger.get_next_fire_time() с исходным due_at как предыдущим
+слотом. В этой комбинации возвращался первый слот после due_at (08:30 UTC),
+хотя при текущем времени 10:20 UTC и шаге 30 минут требовалось перескочить
+все пропущенные слоты и вернуть 10:30 UTC.
+
+Исправление
+-----------
+1. Для INTERVAL реализован прямой расчёт по UTC:
+   первый слот строго позже now, с пропуском всех пропущенных интервалов.
+2. Для CRON следующий запуск рассчитывается относительно текущего времени
+   в заданной IANA timezone; используется строго следующий cron-слот.
+3. Добавлены два теста:
+   - точное совпадение now с границей интервала;
+   - due_at находится в будущем.
+4. Обновлены README.md и CHANGELOG.md.
+
+Проверки в среде подготовки исправления
+---------------------------------------
+- Python compileall для проекта: успешно.
+- Проверены три сценария арифметики INTERVAL: 10:20 -> 10:30,
+  10:30 -> 11:00, а также due_at в будущем.
+- Полный unittest набор с APScheduler и PostgreSQL в этой среде повторно
+  не запускался. Поэтому исправление требует повторной проверки в Docker
+  Desktop пользователя.
+
+Ожидаемый состав unit-тестов после добавления двух тестов: 41.
+Ожидаемый результат: все 41 unit-тест должны пройти; затем должен завершиться
+PostgreSQL integration сценарий из tests/postgres_integration.py.
+
+Команды PowerShell
+------------------
+Из каталога ITProvision_OCS_Docker:
+
+  docker compose --profile test build --no-cache itprovision-tests
+  docker compose --profile test run --rm itprovision-tests
+
+Если тесты пройдут, затем запустить:
+
+  docker compose --profile app up -d scheduler worker
+  docker compose --profile app logs -f worker
+
+Примечание
+----------
+Предупреждение Docker о найденном orphan container scheduler само по себе
+не было причиной падения тестов. Ошибка была внутри unit-теста расчёта
+расписания. Не удаляйте volumes и данные PostgreSQL ради устранения этой
+ошибки.
+
+Статус
+------
+Исправление внесено в исходный код архива. Версия 0.6.3.1 подготовлена.
+Полное подтверждение Docker/PostgreSQL ожидает повторного запуска у пользователя.

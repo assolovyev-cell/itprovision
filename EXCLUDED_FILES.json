@@ -1,0 +1,5 @@
+{
+  "backend_members_excluded": [],
+  "bundle_entries_outside_backend_prefix": "Not imported. RuntimeKit, Documentation and review artifacts outside the Backend prefix are outside the approved source tree.",
+  "inherited_main_zip": "Retained as repository history artifact at repository root; not included in the Backend source manifest."
+}

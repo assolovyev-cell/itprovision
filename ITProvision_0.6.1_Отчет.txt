@@ -1,0 +1,64 @@
+ITProvision 0.6.1 — ОТЧЁТ О РЕАЛИЗАЦИИ
+Первый подэтап версии 0.6.0: реестр поставщиков
+
+1. ОСНОВА
+Работа продолжена на исходном архиве ITProvision_OCS_Docker_0.5.0_fix1.zip.
+Существующие компоненты 0.5.0 сохранены: PostgreSQL 16, Docker Compose, OCS adapter,
+общий SupplierAdapter, importer, matching, pricing и интеграционные тесты.
+
+2. РЕАЛИЗОВАНО
+- Миграция migrations/004_supplier_registry.sql.
+- suppliers.operational_status: active, disabled, error, blocked.
+- Таблица supplier_connections: base_url, auth_type, secret_ref, timeout_seconds,
+  verify_tls и extra_config.
+- Таблица supplier_sync_settings: MANUAL/INTERVAL/CRON, интервал, cron expression,
+  IANA timezone, включение расписания, timeout, max_attempts и retry backoff.
+- Автоматическое создание MANUAL-настроек для новых поставщиков, в том числе созданных
+  существующим importer.py.
+- Модуль supplier_registry.py: создание, чтение, список, включение/отключение поставщика,
+  изменение операционного статуса, сохранение параметров подключения и расписания.
+- Модуль supplier_validation.py: валидация кода поставщика и IANA часового пояса.
+- Открытые секреты не сохраняются: поле secret_ref принимает ссылки env:, file: или vault:.
+- При отключении поставщика расписание отключается и next_run_at очищается.
+- Нельзя включить расписание отключённого поставщика.
+- README.md и CHANGELOG.md дополнены сведениями о 0.6.1.
+
+3. ТЕСТЫ, ВЫПОЛНЕННЫЕ В СРЕДЕ СБОРКИ
+- Python compile для исходных модулей, тестов и адаптеров: успешно.
+- Unit tests: 26/26 OK (9 adapter + 5 matching + 8 pricing + 4 supplier registry validation).
+
+4. ИНТЕГРАЦИОННЫЕ ТЕСТЫ
+В tests/postgres_integration.py добавлены проверки PostgreSQL для:
+- создания поставщика и автоматического появления MANUAL schedule settings;
+- сохранения connection settings и secret reference;
+- сохранения INTERVAL расписания и часового пояса;
+- чтения поставщика и списка;
+- отключения поставщика вместе с расписанием;
+- запрета включения расписания отключённого поставщика.
+
+Docker Engine в среде сборки недоступен, поэтому PostgreSQL/Docker integration test здесь
+не запускался. Его необходимо выполнить в Docker Desktop на Windows 11.
+
+5. ЧТО НЕ ВХОДИТ В 0.6.1
+Scheduler, PostgreSQL job queue, Sync Worker и HTTP API ещё не реализованы.
+Они остаются следующими подэтапами 0.6.2–0.6.4 согласно утверждённой архитектуре.
+Административная панель не создаётся в 0.6.0.
+
+6. ПРОВЕРКА НА WINDOWS 11 / DOCKER DESKTOP
+В каталоге ITProvision_OCS_Docker выполнить:
+
+docker compose --profile test build --no-cache itprovision-tests
+docker compose --profile test run --rm itprovision-tests
+
+Ожидаемая дополнительная строка:
+OK: supplier registry, secret reference (без открытого секрета), interval schedule and disable safety
+
+Ожидаемая последняя строка:
+ВСЕ POSTGRESQL ИНТЕГРАЦИОННЫЕ ТЕСТЫ ПРОЙДЕНЫ
+
+Успех интеграционных тестов пока не заявляется до получения фактического лога Windows.
+
+7. ВАЖНО
+Не использовать тестовый пароль из compose.yaml в production.
+Перед развёртыванием production требуется задать отдельные секреты, TLS и защищённые
+ссылки на секреты. PostgreSQL и внутренние сервисы не публиковать наружу.

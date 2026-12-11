@@ -1,0 +1,51 @@
+ITProvision 0.6.2 — ОТЧЁТ О РЕАЛИЗАЦИИ
+Scheduler и PostgreSQL queue
+
+1. ОСНОВА
+Работа продолжена на исходниках ITProvision 0.6.1. Существующие адаптеры, импорт, сопоставление, ценообразование, реестр поставщиков и миграции сохранены.
+
+2. РЕАЛИЗОВАНО
+- Миграция migrations/005_scheduler_queue.sql: sync_jobs и sync_scheduler_state.
+- Очередь заданий хранится в PostgreSQL; состояния pending/running/retry_wait/success/failed/cancelled.
+- Типы заданий FULL_SYNC, PRICE_SYNC, STOCK_SYNC, CONNECTION_CHECK. В этой версии Scheduler создаёт FULL_SYNC.
+- Отдельный scheduler_service.py на APScheduler 3.11.0.
+- Scheduler только создаёт задания и не вызывает API поставщиков.
+- PostgreSQL advisory lock обеспечивает единственного лидера Scheduler.
+- FOR UPDATE SKIP LOCKED защищает выбор due-настроек.
+- Idempotency key включает supplier_id, job_type и scheduled slot.
+- Частичный уникальный индекс запрещает более одного активного задания на поставщика.
+- Catch-up создаёт одно задание для просроченного слота и переносит next_run_at на следующий будущий слот.
+- Добавлен heartbeat в sync_scheduler_state.
+- При сохранении INTERVAL/CRON расписания вычисляется next_run_at; CRON валидируется APScheduler с IANA timezone.
+- Добавлен Docker Compose service scheduler (profile app).
+
+3. ЧТО НЕ ВХОДИТ В 0.6.2
+- Sync Worker не реализован: задания остаются pending до следующего этапа 0.6.3.
+- HTTP API и мониторинг не реализованы (план 0.6.4).
+- Административная панель не реализована.
+
+4. ПРОВЕРКИ В СРЕДЕ СБОРКИ
+- `compileall` для Python-модулей и тестов: успешно.
+- Существующие unit-тесты адаптера, сопоставления и ценообразования: 22/22 OK.
+- Установка APScheduler в среде сборки не удалась из-за отсутствия сетевого доступа к PyPI; поэтому новые тесты расписаний, использующие APScheduler, здесь не запускались.
+- Docker Engine в среде сборки отсутствует; PostgreSQL/Docker интеграционный прогон не выполнен.
+- Требуется выполнить команды ниже в Docker Desktop на Windows 11 и передать полный лог.
+
+5. ПРОВЕРКА НА WINDOWS 11 / DOCKER DESKTOP
+В PowerShell перейти в каталог ITProvision_OCS_Docker и выполнить:
+  docker compose --profile test build --no-cache itprovision-tests
+  docker compose --profile test run --rm itprovision-tests
+
+После успешного тестирования запустить Scheduler:
+  docker compose --profile app up -d scheduler
+  docker compose --profile app logs -f scheduler
+
+Проверить очередь и heartbeat в PostgreSQL:
+  docker compose exec postgres psql -U itprovision -d itprovision -c "SELECT supplier_id,job_type,status,trigger_source,scheduled_at,run_after FROM sync_jobs ORDER BY created_at DESC LIMIT 20;"
+  docker compose exec postgres psql -U itprovision -d itprovision -c "SELECT * FROM sync_scheduler_state;"
+
+6. ОЖИДАЕМЫЕ ОГРАНИЧЕНИЯ
+Worker ещё отсутствует. Scheduler создаёт задания, но не исполняет их. Не запускать scheduler на production до настройки реальных секретов, корректных поставщиков и проверки расписаний. Тестовый пароль compose.yaml не использовать в production.
+
+7. СТАТУС
+Реализация файлов 0.6.2 подготовлена. Приёмка версии зависит от успешного Docker/PostgreSQL прогона на Windows 11; до получения лога интеграционные тесты не считаются подтверждёнными.

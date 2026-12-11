@@ -1,0 +1,120 @@
+# Standalone: docker compose --env-file .env.production -f compose.production.yaml up -d
+# Do not merge with compose.yaml. No gateway or real provider startup approval implied.
+x-app: &app
+  build: {context: ., dockerfile: Dockerfile}
+  networks: [internal]
+x-runtime-env: &runtime-env
+  ITPROVISION_ENVIRONMENT: production
+  DATABASE_URL_FILE: /run/secrets/itprovision_app_dsn
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: itprovision
+      POSTGRES_USER: itprovision
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes: [production-postgres:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U itprovision -d itprovision']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    profiles: [migration]
+    environment:
+      ITPROVISION_ENVIRONMENT: production
+      DATABASE_URL_FILE: /run/secrets/itprovision_migrator_dsn
+      ITPROVISION_DB_CLUSTER_ID: ${ITPROVISION_DB_CLUSTER_ID:-}
+      ITPROVISION_MIGRATION_APPROVAL_FILE: /run/secrets/itprovision_migration_approval
+    secrets: [itprovision_migrator_dsn, itprovision_migration_approval]
+    command: [python, -m, migration_service]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
+  api:
+    <<: *app
+    environment:
+      <<: *runtime-env
+      ITPROVISION_SUPPLIER_SECRET_POLICY: ${ITPROVISION_SUPPLIER_SECRET_POLICY:-}
+      ITPROVISION_PUBLIC_MEDIA_PREFIXES: ${ITPROVISION_PUBLIC_MEDIA_PREFIXES:-}
+      API_LOGIN_LIMIT: ${API_LOGIN_LIMIT:-10}
+      CREATIUM_RATE_LIMIT: ${CREATIUM_RATE_LIMIT:-120}
+      CREATIUM_MAX_BODY_BYTES: ${CREATIUM_MAX_BODY_BYTES:-1000000}
+      CREATIUM_CONCURRENCY: ${CREATIUM_CONCURRENCY:-4}
+      API_TOKEN_SECRET: ${API_TOKEN_SECRET:?API_TOKEN_SECRET required}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
+      API_RATE_LIMIT_EVENTS: ${API_RATE_LIMIT_EVENTS:-10}
+      API_RATE_LIMIT_WINDOW_SECONDS: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
+      CREATIUM_CONNECTOR_TOKEN: ${CREATIUM_CONNECTOR_TOKEN:-}
+      CREATIUM_CONNECTOR_HMAC_SECRET: ${CREATIUM_CONNECTOR_HMAC_SECRET:-}
+      CREATIUM_MAX_ROWS: ${CREATIUM_MAX_ROWS:-5000}
+    command: [uvicorn, 'api:app', --host, 0.0.0.0, --port, '8000', --no-proxy-headers, --no-access-log]
+    secrets: [itprovision_app_dsn]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [internal, ingress]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+  scheduler:
+    <<: *app
+    environment:
+      <<: *runtime-env
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-30}
+    command: [python, -m, scheduler_service]
+    secrets: [itprovision_app_dsn]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, production_health.py, scheduler]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+    restart: unless-stopped
+  worker:
+    <<: *app
+    environment:
+      <<: *runtime-env
+      ITPROVISION_SUPPLIER_SECRET_POLICY: ${ITPROVISION_SUPPLIER_SECRET_POLICY:-}
+      OCS_BASE_URL: ${OCS_BASE_URL:-https://connector.b2b.ocs.ru}
+      OCS_ALLOWED_HOSTS: ${OCS_ALLOWED_HOSTS:-connector.b2b.ocs.ru}
+      OCS_API_KEY: ${OCS_API_KEY:-}
+      OCS_SHIPMENT_CITY: ${OCS_SHIPMENT_CITY:-}
+      OCS_RATE_LIMIT_PER_HOUR: ${OCS_RATE_LIMIT_PER_HOUR:-200}
+      OCS_RETRIES: ${OCS_RETRIES:-4}
+      OCS_RETRY_BASE_SECONDS: ${OCS_RETRY_BASE_SECONDS:-30}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
+      ITPROVISION_PRICE_DIR: /data/prices
+    command: [python, -m, worker]
+    secrets: [itprovision_app_dsn]
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes: ['./data/prices:/data/prices:ro']
+    networks: [internal, egress]
+    healthcheck:
+      test: [CMD, python, production_health.py, worker]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+    restart: unless-stopped
+networks:
+  internal: {internal: true}
+  ingress: {internal: true}
+  egress: {internal: false}
+volumes:
+  production-postgres: {}
+secrets:
+  itprovision_app_dsn:
+    file: ${ITPROVISION_APP_DSN_FILE:-./secrets/itprovision-app.dsn}
+  itprovision_migrator_dsn:
+    file: ${ITPROVISION_MIGRATOR_DSN_FILE:-./secrets/itprovision-migrator.dsn}
+  itprovision_migration_approval:
+    file: ${ITPROVISION_MIGRATION_APPROVAL_FILE:-./secrets/itprovision-migration-approval.json}

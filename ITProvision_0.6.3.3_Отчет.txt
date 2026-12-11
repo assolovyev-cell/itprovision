@@ -1,0 +1,40 @@
+ITProvision 0.6.3.3 — ТЕХНИЧЕСКИЙ ОТЧЁТ
+
+Основание
+---------
+В 0.6.3.2 пользователь подтвердил 41/41 модульных тестов. PostgreSQL integration test зависал после вывода OK. Прерывание показало стек: tests/postgres_integration.py -> migrate() -> db.py conn.execute(SQL migration). Код завершения 130 был вызван Ctrl+C и сам по себе не является ошибкой PostgreSQL.
+
+Изменения
+---------
+1. db.migrate() получает transaction-scoped advisory lock до создания/проверки schema_migrations.
+2. Установлены lock_timeout=10s и statement_timeout=60s, чтобы блокировки/долгие запросы завершались диагностируемой ошибкой.
+3. Добавлены сообщения о получении блокировки и применении конкретной миграции.
+4. tests/postgres_integration.py печатает маркеры перед каждым вызовом migrate() и включает INFO-логирование.
+5. Compose test service направлен в отдельную БД itprovision_test; tests/run_postgres_integration.py создаёт её при отсутствии. Тестовый сценарий больше не использует БД приложения itprovision.
+6. Обновлены README.md и CHANGELOG.md.
+7. SQL миграции 001–006 не изменялись. Новых миграций БД нет. Архитектура PostgreSQL Queue, Scheduler и Worker не менялась.
+
+Проверки в среде подготовки
+---------------------------
+- Исходный архив 0.6.3.2 распакован и изучен.
+- Python compileall: требуется/выполнить при проверке релиза.
+- Unit tests: в этой среде не запускались (psycopg и Docker runtime отсутствуют).
+- PostgreSQL integration: не запускался.
+- Следовательно, исправление является диагностическим и защитным; устранение первопричины зависания пока не подтверждено.
+
+Проверка в Windows PowerShell / Docker Desktop
+-----------------------------------------------
+Из каталога ITProvision_OCS_Docker:
+
+  docker compose --profile test build --no-cache itprovision-tests
+  docker compose --profile test run --rm itprovision-tests
+
+Не переопределяйте команду контейнера: штатный runner сначала создаёт/выбирает отдельную БД itprovision_test. Приложение продолжает использовать БД itprovision.
+
+Ожидаемое поведение: после 41 unit tests появляются маркеры [integration], затем сообщения db о миграциях. При блокировке через 10 секунд будет ошибка lock timeout с возможностью определить блокирующий процесс. При долгом SQL действует statement timeout 60 секунд.
+
+После выполнения сразу сохраните полный вывод и код завершения. Не выполняйте docker compose down -v и не удаляйте PostgreSQL volume. Существующая БД itprovision не должна очищаться интеграционным тестом.
+
+Статус
+------
+0.6.3.3 подготовлена как диагностический bugfix-релиз. Полный PostgreSQL integration test ожидает подтверждения в Docker Desktop пользователя. Не считать релиз полностью проверенным до успешного вывода ВСЕ POSTGRESQL ИНТЕГРАЦИОННЫЕ ТЕСТЫ ПРОЙДЕНЫ.

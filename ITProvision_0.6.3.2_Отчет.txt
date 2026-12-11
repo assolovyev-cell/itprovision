@@ -1,0 +1,61 @@
+ITProvision 0.6.3.2 — ОТЧЁТ ОБ ИСПРАВЛЕНИИ
+
+Основание
+---------
+В пользовательском Docker Desktop запуск 0.6.3.1 показал 41/41 unit-тестов OK,
+но PostgreSQL integration test завершился ошибкой:
+psycopg.errors.UndefinedTable: relation "sync_jobs" does not exist.
+
+Диагностика
+-----------
+В db.py миграции пропускались только по имени файла в schema_migrations.
+На постоянном PostgreSQL volume могла сохраниться запись о применении
+005_scheduler_queue.sql, хотя таблицы sync_jobs / sync_scheduler_state
+отсутствовали. В таком состоянии миграция пропускалась, а миграция 006
+и Worker не могли работать. Удалять volume для исправления не требуется.
+
+Исправление
+-----------
+1. db.migrate() дополнен проверкой фактического наличия объектов для
+   005_scheduler_queue.sql и 006_worker_execution.sql.
+2. Если запись в schema_migrations существует, но объект отсутствует,
+   соответствующий идемпотентный SQL-файл запускается повторно.
+3. Для 0.6.2 проверяются таблицы sync_jobs и sync_scheduler_state.
+4. Для 0.6.3 проверяются supplier_sync_runs.sync_job_id и индекс
+   ix_supplier_sync_runs_sync_job.
+5. В tests/postgres_integration.py добавлен regression-сценарий: удаляются
+   объекты очереди при сохранённых записях migration ledger, повторно
+   вызывается migrate(), проверяется восстановление.
+6. README и CHANGELOG обновлены.
+
+Важное замечание
+----------------
+Это исправление не требует docker compose down -v и не должно использоваться
+как повод удалять существующий PostgreSQL volume. SQL миграции 005/006
+идемпотентны и повторно создают отсутствующие объекты.
+
+Проверки в среде подготовки
+---------------------------
+- Исходный архив 0.6.3.1 распакован и проверен.
+- Статически проверена последовательность миграций 001–006.
+- Python compileall: успешно выполнен; PostgreSQL/Docker
+  integration test в среде подготовки не запускался.
+- Unit/PostgreSQL результат на Windows Docker Desktop должен быть подтверждён
+  повторным запуском пользователем.
+
+Команды PowerShell
+------------------
+Из каталога ITProvision_OCS_Docker:
+
+  docker compose --profile test build --no-cache itprovision-tests
+  docker compose --profile test run --rm itprovision-tests
+
+Ожидаемый результат: unit-тесты проходят; далее появляется строка
+"OK: migration drift detection and scheduler/worker schema repair",
+после чего завершается полный сценарий и выводится
+"ВСЕ POSTGRESQL ИНТЕГРАЦИОННЫЕ ТЕСТЫ ПРОЙДЕНЫ".
+
+Статус
+------
+0.6.3.2 подготовлена. Полное подтверждение PostgreSQL integration test
+ожидает запуска в Docker Desktop пользователя.

@@ -1,0 +1,16 @@
+.env
+.env.production
+*.sqlite
+*.db
+data/*
+export/*
+secrets/
+__pycache__/
+*.pyc
+*.log
+*.bundle
+.pytest_cache/
+.venv/
+
+.env.*
+!.env.production.example

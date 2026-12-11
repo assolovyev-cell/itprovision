@@ -1,0 +1,35 @@
+ITProvision 0.7.1-dev — дополнительный аудит Publisher и migration 010
+Дата: 2026-12-06
+Базовая версия: 0.7.1-dev (commit fe8192ba0f22a162b5760eba5d4e1cd9032a11d4)
+Новый статус: 0.7.1-dev, без релизного тега
+
+1. Изменения кода
+- creatium_connector.py: отбор закупочной цены теперь отбрасывает просроченные записи до применения приоритета типа цены (order выше price_list). В пределах типа выбирается самая свежая запись. Это устраняет сценарий, когда устаревшая order скрывала актуальную price_list.
+- db.py: drift detection migration 010 проверяет ключевые столбцы, индексы, PK/UNIQUE/CHECK/FK ограничения, а не только наличие таблиц.
+- migrations/010_publisher_creatium.sql: добавлены идемпотентные repair ALTER TABLE для столбцов, восстановление ключевых ограничений и индексов. Если восстановление ограничений невозможно из-за некорректных/дублирующихся данных, миграция должна завершиться ошибкой, а не скрывать повреждение.
+- tests/postgres_integration.py: расширен сценарий schema drift — удаляется столбец Publisher и FK, затем проверяется восстановление после повторного migrate().
+- tests/test_creatium_connector.py: добавлены проверки свежего/устаревшего/нулевого/неизвестного остатка, can_reserve и SQL-контракта свежести цены до выбора типа.
+
+2. Проверки в текущей среде
+- py_compile creatium_connector.py db.py tests/postgres_integration.py — OK.
+- tests.test_creatium_connector — 22/22 OK.
+- Полный набор доступных unit tests без tests.test_supplier_registry — 145 tests, 0 failures, 0 errors, 1 skipped.
+- Полный unittest discover — не прошёл из-за отсутствующей зависимости APScheduler при импорте tests.test_supplier_registry. Это ограничение среды, не утверждение о дефекте теста.
+- git diff --check — OK.
+
+3. Не выполнено / блокеры
+- Docker CLI отсутствует.
+- PostgreSQL server/client и psycopg отсутствуют.
+- Поэтому миграция 010 и PostgreSQL integration после изменений НЕ ПРОВЕРЕНЫ в этой среде.
+- Не подтверждён запуск полного Docker suite после этих изменений.
+- Не выполнена реальная интеграция с кабинетом Creatium.
+
+4. Остаточные проверки перед приёмкой
+- Выполнить docker compose --profile test build --no-cache itprovision-tests.
+- Выполнить docker compose --profile test run --rm itprovision-tests.
+- Передать полный лог. Проверить, что тест drift migration 010 действительно удаляет/восстанавливает столбец и FK.
+- В PostgreSQL integration проверить реальные сочетания нескольких поставщиков, order stale + price_list fresh (тест добавлен), order fresh + price_list fresh, остатки по нескольким складам с разной свежестью, неизвестный остаток, can_reserve=false, доступность заказа и кратность.
+- Проверить, что исключённые Publisher товары не получают request/pending статусы и не меняют master_product_prices.
+
+5. Решение о статусе
+Статус остаётся 0.7.1-dev. Релизный тег не создавался. Documentation Baseline 2.9 не обновлялся, поскольку полный PostgreSQL/Docker прогон после изменений не выполнен.

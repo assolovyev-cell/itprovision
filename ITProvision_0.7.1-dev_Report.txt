@@ -1,0 +1,48 @@
+ITProvision 0.7.1-dev — технический отчёт
+Дата: 2026-12-06
+Базовая версия: 0.7.0.3
+Документация: Documentation Baseline 2.9
+Статус: РЕАЛИЗОВАНО ЧАСТИЧНО / НЕ ПРОВЕРЕНО В POSTGRESQL
+
+1. Реализовано
+- Migration 010: master_categories, master_product_categories, supplier_category_mappings, publisher_settings, connector_requests.
+- db.migrate drift-check для migration 010.
+- creatium_connector.py: datasets products/categories/product_properties; контракт columns/rows/totalCount; properties/sort/limit/skip; лимит CREATIUM_MAX_ROWS.
+- POST /creatium/connector/{dataset}; X-ITProvision-Token; опциональный HMAC-SHA256.
+- CRUD/настройки категорий: GET/POST /api/v1/categories, PATCH /api/v1/categories/{id}, PUT /api/v1/products/{master_id}/categories.
+- Publisher settings GET/PUT /api/v1/publisher/settings.
+- Диагностика GET /api/v1/publisher/products/{master_id}/eligibility.
+- Отбор товара: доступность заказа, min_order_quantity/multiplicity, свежий положительный доступный остаток, can_reserve, разрешённая единая категория.
+- Ценовые предложения ранжируются существующим calculate_score; для request-price fallback применяется supplier priority, reliability, lead time, stock.
+- request статус вычисляется только для товаров после отбора; pending отделён от request, если закупочная цена есть, но актуальная retail price отсутствует.
+- Добавлены 14 unit-тестов tests/test_creatium_connector.py.
+- Расширен tests/postgres_integration.py тестами API категорий, публикации, token/HMAC, journal и выключения категории.
+- API_VERSION обновлён до 0.7.1-dev.
+
+2. Принятое решение по категориям
+Единый справочник master_categories независим от supplier_categories. Назначение master товара — many-to-many через master_product_categories; таксономии поставщиков маппятся через supplier_category_mappings. Публикация требует хотя бы одну активную категорию с publish_enabled=true. Управление через API; административный UI остаётся вне 0.7.1.
+
+3. Проверки выполнены
+- python -m unittest tests.test_creatium_connector -v: 14/14 OK.
+- py_compile api.py creatium_connector.py db.py tests/postgres_integration.py: OK.
+- Доступные unit test modules запущены отдельно: OK, кроме test_supplier_registry, который требует APScheduler.
+
+4. Не проверено / блокеры среды
+- Полный Docker suite не запущен: команда docker отсутствует.
+- PostgreSQL integration не запущен: psycopg и APScheduler отсутствуют; pip install заблокирован отсутствием сети.
+- SQL migration 010 и запросы Publisher не выполнены на реальном PostgreSQL.
+- Реальное подключение к Creatium не проверено; необходимо подтвердить, что настройки API-import поддерживают нужные HTTP headers. HMAC динамическая подпись может быть недоступна, поэтому поддержан token-only режим через HTTPS, если HMAC secret не задан.
+- Максимальный размер/число строк, rate limit, timeout и polling interval Creatium ожидают ответа поддержки.
+- Image URLs берутся из supplier_product_content; собственное image storage/versioning пока не реализовано. HMAC динамическая подпись зависит от возможностей формы Creatium; token-only HTTPS режим поддержан.
+
+5. Следующие действия пользователя в Docker Desktop
+cd <папка релиза>
+docker compose --profile test build --no-cache itprovision-tests
+docker compose --profile test run --rm itprovision-tests
+
+Ожидается: migration 010 применена повторно без ошибок; API test PUB-01 проходит; полный интеграционный маркер появляется. При ошибке прислать полный лог.
+
+6. Важные ограничения
+- Не считать 0.7.1 завершённым или production-ready.
+- Не менять Pricing Engine / Matching / Importer без необходимости и отдельного обоснования.
+- Не включать Publisher в production до настройки CREATIUM_CONNECTOR_TOKEN, HTTPS и проверки Creatium.

@@ -1,0 +1,20 @@
+.git
+__pycache__
+secrets/
+*.pyc
+.env
+*.sqlite
+*.db
+export/
+data/
+# Документация и легаси не нужны в образе: контекст сборки меньше,
+# в контейнер попадает только исполняемый код.
+docs/
+legacy/
+*.md
+ITProvision_*_Отчет.txt
+
+# SEC-02: exclude environment files from build context
+.env.*
+**/.env
+**/.env.*

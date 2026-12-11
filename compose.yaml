@@ -1,0 +1,198 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${ITPROVISION_POSTGRES_DB:-itprovision}
+      POSTGRES_USER: itprovision
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-itprovision_test_only}
+      # ADR-016: кодировка кластера задаётся явно, чтобы не зависеть от локали хоста.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    volumes:
+      - itprovision-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U itprovision -d itprovision"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [itprovision-internal]
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL_FILE: /run/secrets/itprovision_migrator_dsn
+      ITPROVISION_ENVIRONMENT: test
+      ITPROVISION_DB_CLUSTER_ID: ${ITPROVISION_DB_CLUSTER_ID:-}
+      ITPROVISION_MIGRATION_APPROVAL_FILE: /run/secrets/itprovision_migration_approval
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    profiles: [migration]
+    secrets: [itprovision_migrator_dsn, itprovision_migration_approval]
+    command: ["python", "-m", "migration_service"]
+    restart: "no"
+
+  mock-ocs:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock
+    environment:
+      MOCK_HOST: 0.0.0.0
+      MOCK_PORT: 8099
+      MOCK_TOKEN: test-token
+      MOCK_SCENARIO: normal
+    networks: [itprovision-internal]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/health', timeout=2).read()"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  itprovision:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ITPROVISION_ENVIRONMENT: test
+      DATABASE_URL_FILE: /run/secrets/itprovision_app_dsn
+      OCS_API_KEY: test-token
+      OCS_BASE_URL: http://mock-ocs:8099
+      OCS_SHIPMENT_CITY: Москва
+      OCS_RATE_LIMIT_PER_HOUR: 10000
+      OCS_RETRIES: 2
+      OCS_RETRY_BASE_SECONDS: 0.01
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-ocs:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    secrets: [itprovision_app_dsn]
+    profiles: [app]
+    command: ["python", "run_import.py"]
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL_FILE: /run/secrets/itprovision_app_dsn
+      ITPROVISION_ENVIRONMENT: test
+      SCHEDULER_POLL_SECONDS: ${SCHEDULER_POLL_SECONDS:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    secrets: [itprovision_app_dsn]
+    profiles: [app]
+    command: ["python", "-m", "scheduler_service"]
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ITPROVISION_ENVIRONMENT: test
+      DATABASE_URL_FILE: /run/secrets/itprovision_app_dsn
+      OCS_API_KEY: test-token
+      OCS_BASE_URL: http://mock-ocs:8099
+      OCS_SHIPMENT_CITY: Москва
+      OCS_RATE_LIMIT_PER_HOUR: 10000
+      OCS_RETRIES: 2
+      OCS_RETRY_BASE_SECONDS: 0.01
+      ITPROVISION_PRICE_DIR: /data/prices
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      # Файловые прайсы поставщиков (релиз 0.7.0): каталог только для чтения.
+      - ./data/prices:/data/prices:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-ocs:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    secrets: [itprovision_app_dsn]
+    profiles: [app]
+    command: ["python", "-m", "worker"]
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL_FILE: /run/secrets/itprovision_app_dsn
+      ITPROVISION_ENVIRONMENT: test
+      API_TOKEN_SECRET: ${API_TOKEN_SECRET:-itprovision_dev_token_secret_change_me}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
+      API_RATE_LIMIT_EVENTS: ${API_RATE_LIMIT_EVENTS:-10}
+      API_RATE_LIMIT_WINDOW_SECONDS: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
+      CREATIUM_CONNECTOR_TOKEN: ${CREATIUM_CONNECTOR_TOKEN:-}
+      CREATIUM_CONNECTOR_HMAC_SECRET: ${CREATIUM_CONNECTOR_HMAC_SECRET:-}
+      CREATIUM_MAX_ROWS: ${CREATIUM_MAX_ROWS:-5000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    secrets: [itprovision_app_dsn]
+    profiles: [app]
+    # Порт не публикуется наружу: API доступен только из внутренней сети
+    # и через обратный прокси панели 0.8.5.
+    command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+
+  itprovision-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Integration tests are isolated from the application database. The
+      # test scenario intentionally drops/recreates queue objects and truncates
+      # test fixtures, so it must never point at the production/app database.
+      DATABASE_URL_FILE: /run/secrets/itprovision_test_dsn
+      ITPROVISION_ENVIRONMENT: test
+      ITPROVISION_DB_PURPOSE: integration
+      ITPROVISION_DB_CLUSTER_ID: ${ITPROVISION_DB_CLUSTER_ID:-}
+      OCS_API_KEY: test-token
+      OCS_BASE_URL: http://mock-ocs:8099
+      OCS_SHIPMENT_CITY: Москва
+      OCS_RATE_LIMIT_PER_HOUR: 10000
+      ITPROVISION_PRICE_DIR: /data/prices
+    volumes:
+      # Настоящие прайс-файлы для проверки файловых поставщиков (0.7.0).
+      - ./data/prices:/data/prices:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-ocs:
+        condition: service_healthy
+    networks: [itprovision-internal]
+    secrets: [itprovision_test_dsn]
+    profiles: [test]
+    command: ["python", "tests/run_postgres_integration.py"]
+
+networks:
+  itprovision-internal:
+    internal: true
+
+volumes:
+  itprovision-postgres:
+secrets:
+  itprovision_app_dsn:
+    file: ${ITPROVISION_APP_DSN_FILE:-./secrets/itprovision-app.dsn}
+  itprovision_migrator_dsn:
+    file: ${ITPROVISION_MIGRATOR_DSN_FILE:-./secrets/itprovision-migrator.dsn}
+  itprovision_migration_approval:
+    file: ${ITPROVISION_MIGRATION_APPROVAL_FILE:-./secrets/itprovision-migration-approval.json}
+  itprovision_test_dsn:
+    file: ${ITPROVISION_TEST_DSN_FILE:-./secrets/itprovision-test.dsn}

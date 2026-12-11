@@ -1,0 +1,129 @@
+\set ON_ERROR_STOP on
+-- Fresh, dedicated cluster only. Existing applications require a separate ownership plan.
+BEGIN;
+SELECT set_config('itprovision.expected_cluster_id', :'expected_cluster_id', true);
+DO $$
+BEGIN
+    IF current_user <> 'itprovision' OR session_user <> current_user
+       OR current_database() <> 'itprovision_test'
+       OR current_setting('server_version_num')::integer / 10000 <> 16
+       OR current_setting('itprovision.expected_cluster_id') !~ '^[1-9][0-9]{0,19}$'
+       OR (SELECT system_identifier::text FROM pg_control_system())
+          <> current_setting('itprovision.expected_cluster_id')
+       OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolsuper)
+       OR EXISTS (
+           SELECT 1 FROM pg_database
+            WHERE (datname NOT IN ('postgres','template0','template1','itprovision_test'))
+               OR datdba<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
+       )
+       OR NOT EXISTS (
+           SELECT 1 FROM pg_namespace
+            WHERE nspname='public' AND nspowner='pg_database_owner'::regrole
+       )
+       OR EXISTS (
+           SELECT 1 FROM pg_namespace
+            WHERE nspname NOT IN ('pg_catalog','pg_toast','information_schema','public')
+       )
+       OR EXISTS (
+           SELECT 1 FROM pg_depend
+            WHERE refclassid='pg_namespace'::regclass
+              AND refobjid='public'::regnamespace
+       )
+       OR EXISTS (
+           SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
+           UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace
+           UNION ALL SELECT 1 FROM pg_type WHERE typnamespace='public'::regnamespace
+           UNION ALL SELECT 1 FROM pg_extension WHERE extname<>'plpgsql'
+       )
+       OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname<>current_user AND rolname !~ '^pg_')
+       OR EXISTS (
+           SELECT 1 FROM pg_auth_members m
+           JOIN pg_roles parent ON parent.oid=m.roleid
+           JOIN pg_roles child ON child.oid=m.member
+            WHERE parent.rolname !~ '^pg_' OR child.rolname !~ '^pg_'
+       )
+       OR EXISTS (SELECT 1 FROM pg_db_role_setting)
+       OR EXISTS (SELECT 1 FROM pg_default_acl)
+       OR EXISTS (
+           SELECT 1 FROM pg_database d
+           CROSS JOIN LATERAL aclexplode(COALESCE(d.datacl,acldefault('d',d.datdba))) x
+            WHERE d.datname IN ('postgres','itprovision_test') AND x.grantee<>d.datdba
+              AND (x.grantee<>0 OR x.is_grantable OR x.grantor<>d.datdba
+                   OR x.privilege_type NOT IN ('CONNECT','TEMPORARY'))
+       )
+       OR EXISTS (
+           SELECT 1 FROM pg_namespace n
+           CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) x
+            WHERE n.nspname='public' AND x.grantee<>n.nspowner
+              AND (x.grantee<>0 OR x.is_grantable OR x.grantor<>n.nspowner OR x.privilege_type<>'USAGE')
+       ) THEN
+        RAISE EXCEPTION 'expected pristine and authorized ITProvision PG16 cluster';
+    END IF;
+    -- A NULL catalog ACL has the exact initdb defaults, including PUBLIC EXECUTE.
+    -- Explicit ACLs must already be canonical owner-only; no ad hoc grants qualify.
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+         WHERE p.oid=pg_catalog.to_regprocedure('pg_catalog.pg_control_system()')
+           AND p.proowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user)
+           AND (
+               SELECT count(*) = CASE WHEN p.proacl IS NULL THEN 2 ELSE 1 END
+                  AND count(*) FILTER (WHERE x.grantee=p.proowner)=1
+                  AND count(*) FILTER (
+                      WHERE x.grantor IS DISTINCT FROM p.proowner
+                         OR x.privilege_type IS DISTINCT FROM 'EXECUTE'
+                         OR x.is_grantable IS DISTINCT FROM false
+                         OR (x.grantee IS DISTINCT FROM p.proowner
+                             AND (p.proacl IS NOT NULL OR x.grantee IS DISTINCT FROM 0::oid))
+                  )=0
+               FROM pg_catalog.aclexplode(COALESCE(p.proacl,pg_catalog.acldefault('f',p.proowner))) x
+           )
+    ) THEN
+        RAISE EXCEPTION 'expected pristine and authorized ITProvision PG16 cluster (P19_PRE_ACL)';
+    END IF;
+END $$;
+CREATE ROLE itprovision_test_runner LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+REVOKE ALL ON DATABASE itprovision_test FROM PUBLIC;
+REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
+GRANT CONNECT ON DATABASE itprovision_test TO itprovision_test_runner;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+-- PostgreSQL 16 rewrites the old owner as both grantee and grantor in nspacl.
+-- Verify the result instead of revoking from pg_database_owner optimistically.
+ALTER SCHEMA public OWNER TO itprovision_test_runner;
+REVOKE EXECUTE ON FUNCTION pg_catalog.pg_control_system() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO itprovision_test_runner;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_namespace n
+        CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n',n.nspowner))) x
+         WHERE n.nspname='public' AND n.nspowner='itprovision_test_runner'::regrole
+         GROUP BY n.oid
+        HAVING count(*)=2
+           AND bool_and(x.grantor=n.nspowner AND NOT x.is_grantable)
+           AND count(DISTINCT x.privilege_type) FILTER (
+               WHERE x.grantee=n.nspowner AND x.privilege_type IN ('CREATE','USAGE')
+           )=2
+    ) OR has_schema_privilege('pg_database_owner','public','CREATE,USAGE') THEN
+        RAISE EXCEPTION 'public ACL does not match the bootstrap ownership contract';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+         WHERE p.oid=pg_catalog.to_regprocedure('pg_catalog.pg_control_system()')
+           AND p.proowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user)
+           AND p.proacl IS NOT NULL
+           AND (
+               SELECT count(*)=2
+                  AND count(*) FILTER (WHERE x.grantee=p.proowner)=1
+                  AND count(*) FILTER (WHERE x.grantee='itprovision_test_runner'::regrole)=1
+                  AND count(*) FILTER (
+                      WHERE x.grantor IS DISTINCT FROM p.proowner
+                         OR x.privilege_type IS DISTINCT FROM 'EXECUTE'
+                         OR x.is_grantable IS DISTINCT FROM false
+                  )=0
+               FROM pg_catalog.aclexplode(p.proacl) x
+           )
+    ) THEN
+        RAISE EXCEPTION 'PG16 bootstrap control function ACL mismatch (P19_POST_ACL)';
+    END IF;
+END $$;
+COMMIT;

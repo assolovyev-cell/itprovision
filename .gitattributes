@@ -1,0 +1,15 @@
+# ADR-016: единая кодировка UTF-8 и нормализация переводов строк.
+* text=auto
+*.py text eol=lf
+*.sql text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.txt text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Файлы отчётов и документации хранятся в UTF-8 без BOM.
+*.md working-tree-encoding=UTF-8
+*.txt working-tree-encoding=UTF-8
+*.ps1 working-tree-encoding=UTF-8

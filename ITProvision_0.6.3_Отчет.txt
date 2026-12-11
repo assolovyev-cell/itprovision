@@ -1,0 +1,80 @@
+ITProvision 0.6.3 — ОТЧЁТ О РЕАЛИЗАЦИИ
+Sync Worker и выполнение заданий PostgreSQL
+
+1. ОСНОВА
+Работа выполнена поверх исходного архива ITProvision_OCS_Docker_0.6.2.zip.
+Сохранены существующие миграции, Supplier Registry, Scheduler, очередь sync_jobs,
+OCS adapter, общий importer, Matching Engine и Pricing Engine.
+
+2. РЕАЛИЗОВАНО
+- Добавлен worker.py — отдельный процесс-исполнитель заданий PostgreSQL.
+- Scheduler не изменён по обязанностям: он только создаёт задания; Worker выполняет их.
+- Worker выбирает готовое задание с блокировкой строки FOR UPDATE SKIP LOCKED.
+- При захвате задания устанавливаются running, attempts, locked_by, heartbeat_at и lease_until.
+- Lease длится 90 секунд и продлевается heartbeat-потоком во время исполнения.
+- Просроченные running-задания восстанавливаются в retry_wait; после исчерпания попыток переводятся в failed.
+- Для временных сетевых ошибок, HTTP 429 и 5xx действует повтор с экспоненциальной задержкой (максимум 3600 секунд).
+- Ошибки конфигурации и HTTP 4xx (включая 401/403/404) не повторяются на уровне очереди.
+- Добавлена функция enqueue_manual_job() для ручной постановки FULL_SYNC.
+- Worker выполняет FULL_SYNC через существующий OcsAdapter и import_supplier().
+- В 0.6.3 другие job_type (PRICE_SYNC, STOCK_SYNC, CONNECTION_CHECK) явно не поддерживаются.
+- Для OCS поддержаны secret_ref env: и file:. vault: требует отдельной интеграции с secret manager.
+- Настройка verify_tls передаётся в OcsClient; отключать проверку TLS в production не рекомендуется.
+- Добавлена миграция 006_worker_execution.sql: supplier_sync_runs.sync_job_id связывает журнал импорта с заданием очереди.
+- Добавлен Compose service worker в profile app.
+- Добавлены тесты secret references и retry policy; PostgreSQL integration сценарий дополнен ручным FULL_SYNC через Worker и проверкой корреляции sync_run.
+- Обновлены README.md и CHANGELOG.md.
+
+3. ГРАНИЦЫ ВЕРСИИ
+- Реальный исполнитель в этой версии подключён только к OCS и только для FULL_SYNC.
+- Другие адаптеры и типы заданий не считаются реализованными.
+- HTTP API, административная панель, мониторинг, Publisher и экспорт в Creatium не входят в 0.6.3.
+- vault: не поддержан; секреты следует передавать через env: или file:.
+- job_timeout_seconds ограничивает тайм-аут отдельного HTTP-запроса OCS вместе с supplier_connections.timeout_seconds.
+  Это не жёсткий общий лимит времени многошагового импорта. Lease составляет 90 секунд и продлевается heartbeat.
+- При отключении поставщика ожидающие pending/retry_wait задания отменяются. Уже выполняющееся задание автоматически не прерывается.
+- Текущий Compose профиль app использует тестовый mock OCS и тестовый токен; это не production-конфигурация.
+
+4. ПРОВЕРКИ, ВЫПОЛНЕННЫЕ В СРЕДЕ СБОРКИ
+- Python compileall для проекта: успешно.
+- YAML-разбор compose.yaml: успешно; сервис worker присутствует.
+- Запущены unit-тесты tests.test_worker, tests.test_adapter, tests.test_matching, tests.test_pricing: 31/31 OK.
+- Полный набор в Docker также включает tests.test_supplier_registry (8 тестов), поэтому ожидаемый суммарный набор — 39 unit-тестов.
+- tests.test_supplier_registry не был запущен отдельно в среде сборки: в ней отсутствует APScheduler 3.11.0, а сетевой доступ к PyPI недоступен.
+- Docker Engine в среде сборки отсутствует. Сборка Docker-образов и PostgreSQL integration test не выполнялись.
+- Поэтому интеграция Worker с PostgreSQL и mock OCS подготовлена в тестовом сценарии, но пока не считается подтверждённой фактическим прогоном.
+
+5. ПРОВЕРКА НА WINDOWS 11 / DOCKER DESKTOP
+Откройте PowerShell в каталоге ITProvision_OCS_Docker и выполните:
+
+  docker compose --profile test build --no-cache itprovision-tests
+  docker compose --profile test run --rm itprovision-tests
+
+Ожидаемая итоговая строка:
+  ВСЕ POSTGRESQL ИНТЕГРАЦИОННЫЕ ТЕСТЫ ПРОЙДЕНЫ
+
+Тестовый сценарий должен проверить:
+- миграции 001–006;
+- существующие импорты OCS/demo, Matching Engine и Pricing Engine;
+- Scheduler enqueue/idempotency/heartbeat;
+- постановку ручного FULL_SYNC для OCS;
+- захват задания Worker, импорт через mock OCS и перевод sync_jobs в success;
+- связь supplier_sync_runs.sync_job_id с выполненным заданием.
+
+После успешного тестирования можно запустить тестовые сервисы Scheduler и Worker:
+
+  docker compose --profile app up -d scheduler worker
+  docker compose --profile app logs -f worker
+
+Проверить очередь:
+
+  docker compose exec postgres psql -U itprovision -d itprovision -c "SELECT id,supplier_id,job_type,status,attempts,trigger_source,run_after,locked_by,lease_until,error_message FROM sync_jobs ORDER BY created_at DESC LIMIT 20;"
+
+Проверить связь журнала импорта с заданиями:
+
+  docker compose exec postgres psql -U itprovision -d itprovision -c "SELECT id,supplier_id,status,sync_job_id,started_at,finished_at FROM supplier_sync_runs ORDER BY id DESC LIMIT 20;"
+
+6. СТАТУС
+Исходный код 0.6.3 подготовлен. Локально подтверждены compileall, YAML и 31 unit-тест.
+Docker build и PostgreSQL integration test требуют запуска в Docker Desktop пользователя.
+До получения полного лога Docker-прогона версия не должна считаться полностью принятой.

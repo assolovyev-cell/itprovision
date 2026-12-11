@@ -1,0 +1,1743 @@
+{
+  "schema_version": 1,
+  "task": "G1-CLOUD-BASE-01",
+  "comparison_basis": "ACL FIX 2 Backend vs identical audit8 ZIP in both GitHub trees; feature patch inspected as text, never applied",
+  "repository_heads": {
+    "main": "4b57c043d6f15109c14e6dc3a3a791c3ce824317",
+    "feature": "e93b16a85eecc6c02766c000ab81624b2faa2739",
+    "context": "c96744bacfad10acdde94701f72504c5b715941d"
+  },
+  "archive_sha256": "473535885ecc80c4f92585b3f1912314b41ff3582ce06f54005776825ddb182e",
+  "audit8_sha256": "f954c4a7428b4229bde23a2aa6c81abda96120cbe39e430a0a5fd6f035564487",
+  "archive_backend_prefix": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/",
+  "verification": {
+    "bundle_crc": "PASS",
+    "outer_manifest": 237,
+    "backend_manifest": 193,
+    "migrations_manifest": 10,
+    "candidate_tree_sha256": "de747ee2f0b80449f328688a9dfb37fd4211d5d78b5aba43801d8b12485580ba",
+    "implementation_sha256": "9fee5985846588f678ad4db9e5d560af5337214bcb8364afbc4c88803f53797f",
+    "migration_manifest_sha256": "480105a5869e20bb87f2aaad1fd76f80f00dc793eb1c25fc00f1d14237854b6d"
+  },
+  "counts": {
+    "same": 162,
+    "modified": 19,
+    "added": 12
+  },
+  "acl_fix_2_files": 193,
+  "audit8_files": 181,
+  "feature_patch_sha256": "539c93d241a93ef8675bdb0a54195e53a5b53fcba69cd275563170061501a2da",
+  "feature_patch_hunks": [
+    {
+      "path": "db.py",
+      "hunks": [
+        {
+          "header": "@@ -145,6 +145,54 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": false
+        }
+      ]
+    },
+    {
+      "path": "worker.py",
+      "hunks": [
+        {
+          "header": "@@ -357,8 +357,8 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        },
+        {
+          "header": "@@ -378,9 +378,9 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        }
+      ]
+    },
+    {
+      "path": "run_import.py",
+      "hunks": [
+        {
+          "header": "@@ -1,12 +1,12 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        }
+      ]
+    },
+    {
+      "path": "run_matching.py",
+      "hunks": [
+        {
+          "header": "@@ -1,7 +1,7 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        }
+      ]
+    },
+    {
+      "path": "run_pricing.py",
+      "hunks": [
+        {
+          "header": "@@ -1,6 +1,6 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        },
+        {
+          "header": "@@ -8,6 +8,6 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": true
+        }
+      ]
+    },
+    {
+      "path": "compose.yaml",
+      "hunks": [
+        {
+          "header": "@@ -36,6 +36,21 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": true,
+          "postimage_in_acl_fix_2": false
+        },
+        {
+          "header": "@@ -50,6 +65,8 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": false
+        },
+        {
+          "header": "@@ -68,6 +85,8 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": true,
+          "postimage_in_acl_fix_2": false
+        },
+        {
+          "header": "@@ -95,6 +114,8 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": true,
+          "postimage_in_acl_fix_2": false
+        },
+        {
+          "header": "@@ -120,6 +141,8 @@",
+          "preimage_in_audit8": true,
+          "preimage_in_acl_fix_2": true,
+          "postimage_in_acl_fix_2": false
+        }
+      ]
+    },
+    {
+      "path": "tests/test_migration_gate.py",
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,61 @@",
+          "preimage_in_audit8": false,
+          "preimage_in_acl_fix_2": false,
+          "postimage_in_acl_fix_2": false
+        }
+      ]
+    }
+  ],
+  "migration_001_010": [
+    {
+      "path": "migrations/001_initial_schema.sql",
+      "sha256": "2047376296249c566d881eee510a884d5f9c8a9e0f6c7fe188ce992fbbd3d3b9",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/002_product_matching.sql",
+      "sha256": "65bed8c5e7dc2b7e6bd3f01dddcb5d96026fa9b68643004690fc0874f514f10b",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/003_pricing.sql",
+      "sha256": "02185b7d6c7d66984746893715a691ec480823b125058780c16ea8c0788d0993",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/004_supplier_registry.sql",
+      "sha256": "94209baff2846678596f66b322ada29cd2b4d9f256b11a49b1cc15094bf8bc05",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/005_scheduler_queue.sql",
+      "sha256": "64ebefa8a6ecd8fa0b73c69bfcd898fd7b7f6d526fafbbfc8828cb76b31f4c27",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/006_worker_execution.sql",
+      "sha256": "7812047e595f095eda0748062c5fbf11e7f3a65790ee256336ef6c60bebce851",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/007_secret_ref_contract.sql",
+      "sha256": "68ee4d1f9a45c4115c03fb1b5f18fbbd439f7a2ed989a13e8928250f941ca0c2",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/008_api_users.sql",
+      "sha256": "8a9c3a4f75333785009011849a9a5cb7d2605b672b91db872a71910fcdda8fd0",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/009_file_price_sources.sql",
+      "sha256": "c98a38b572c9041de45cffcf527ebfb48e6b4faa829498447e0d9ba31277bbc7",
+      "byte_identical": true
+    },
+    {
+      "path": "migrations/010_publisher_creatium.sql",
+      "sha256": "67e66ed72ae8158ed0d2b3f1a698b31a403ecf99061ac30bbf922c80582fc520",
+      "byte_identical": true
+    }
+  ],
+  "files": [
+    {
+      "path": ".dockerignore",
+      "acl_fix_2_sha256": "8d5487c37babdae82bd2a6f97666d3e15221b0c52a0954552fa45cd7ea01513f",
+      "audit8_sha256": "8d5487c37babdae82bd2a6f97666d3e15221b0c52a0954552fa45cd7ea01513f",
+      "acl_fix_2_bytes": 399,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/.dockerignore"
+    },
+    {
+      "path": ".env.production.example",
+      "acl_fix_2_sha256": "157bb55da22ff6973db0b948f196d6837ad16c11c06a78a1020eb053649ccc8e",
+      "audit8_sha256": "4cdd09589b595af87ac8e7aa6b14b55f32ff85664f71e898ea34d675d8c1e6bc",
+      "acl_fix_2_bytes": 2769,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/.env.production.example"
+    },
+    {
+      "path": ".env.test",
+      "acl_fix_2_sha256": "f88f346461d9ea95d2440945ff13ea097974b04314d18f0a59f4eb90889002f5",
+      "audit8_sha256": "f88f346461d9ea95d2440945ff13ea097974b04314d18f0a59f4eb90889002f5",
+      "acl_fix_2_bytes": 607,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/.env.test"
+    },
+    {
+      "path": ".gitattributes",
+      "acl_fix_2_sha256": "5a3af6644a279d3a42b7274fa5cc09b245170c2d312b8f7d4754480b9b2e984f",
+      "audit8_sha256": "5a3af6644a279d3a42b7274fa5cc09b245170c2d312b8f7d4754480b9b2e984f",
+      "acl_fix_2_bytes": 482,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/.gitattributes"
+    },
+    {
+      "path": ".gitignore",
+      "acl_fix_2_sha256": "f3639eb043ebf134b95b040a21c685443594322466ea8174831666cd5b77d1e5",
+      "audit8_sha256": "f3639eb043ebf134b95b040a21c685443594322466ea8174831666cd5b77d1e5",
+      "acl_fix_2_bytes": 149,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/.gitignore"
+    },
+    {
+      "path": "AUDIT3_CANDIDATE_NOTES.md",
+      "acl_fix_2_sha256": "1c08fd375bbd33bceeab19a20a06a04575a432a05d7699ae677ba668bcf62fc5",
+      "audit8_sha256": "1c08fd375bbd33bceeab19a20a06a04575a432a05d7699ae677ba668bcf62fc5",
+      "acl_fix_2_bytes": 3359,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/AUDIT3_CANDIDATE_NOTES.md"
+    },
+    {
+      "path": "AUDIT6_CANDIDATE.md",
+      "acl_fix_2_sha256": "d7109bd6e49c52254eebe6d0f95a97dcf59a4664723b637d999893dd5425b706",
+      "audit8_sha256": "d7109bd6e49c52254eebe6d0f95a97dcf59a4664723b637d999893dd5425b706",
+      "acl_fix_2_bytes": 1613,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/AUDIT6_CANDIDATE.md"
+    },
+    {
+      "path": "AUDIT6_FIX1_NOTES.md",
+      "acl_fix_2_sha256": "13ff9c5a5d45bba177075f322c3486088fee3fbc180f964618cebf6f99c37442",
+      "audit8_sha256": "13ff9c5a5d45bba177075f322c3486088fee3fbc180f964618cebf6f99c37442",
+      "acl_fix_2_bytes": 2151,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/AUDIT6_FIX1_NOTES.md"
+    },
+    {
+      "path": "AUDIT8_FX_FOUNDATION_NOTES.md",
+      "acl_fix_2_sha256": "c29c159a44289d92b3081ce58386b6f17ec70db3814a495d49dc0923576dbf2f",
+      "audit8_sha256": "c29c159a44289d92b3081ce58386b6f17ec70db3814a495d49dc0923576dbf2f",
+      "acl_fix_2_bytes": 9622,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/AUDIT8_FX_FOUNDATION_NOTES.md"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "acl_fix_2_sha256": "d2a14c0211a2830ff2f9120bde652c7126fc123f1bb61f6a52cefac9e0dac24b",
+      "audit8_sha256": "d2a14c0211a2830ff2f9120bde652c7126fc123f1bb61f6a52cefac9e0dac24b",
+      "acl_fix_2_bytes": 25882,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/CHANGELOG.md"
+    },
+    {
+      "path": "DOCUMENTATION_README.md",
+      "acl_fix_2_sha256": "1ab55675f998f1926268edfa3e579623b022c1d11b137fa1ec9a966cc234c50f",
+      "audit8_sha256": "1ab55675f998f1926268edfa3e579623b022c1d11b137fa1ec9a966cc234c50f",
+      "acl_fix_2_bytes": 17068,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/DOCUMENTATION_README.md"
+    },
+    {
+      "path": "Dockerfile",
+      "acl_fix_2_sha256": "d38d8ab0a14f59c900bbadb812842a7c04e03bfdc1f132c18dddbb9b665f21da",
+      "audit8_sha256": "d38d8ab0a14f59c900bbadb812842a7c04e03bfdc1f132c18dddbb9b665f21da",
+      "acl_fix_2_bytes": 593,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/Dockerfile"
+    },
+    {
+      "path": "Dockerfile.mock",
+      "acl_fix_2_sha256": "4d010636bf715683dd46623886482775c58748f86ac80ad69c224bead0688760",
+      "audit8_sha256": "4d010636bf715683dd46623886482775c58748f86ac80ad69c224bead0688760",
+      "acl_fix_2_bytes": 325,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/Dockerfile.mock"
+    },
+    {
+      "path": "G1-MIG-01/ACCEPTANCE_REPORT.md",
+      "acl_fix_2_sha256": "7d61d3b4950e59bbc1b623ffffcfb5a2404bef646d1f6ab2dd4f53d66999e858",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 2372,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/G1-MIG-01/ACCEPTANCE_REPORT.md"
+    },
+    {
+      "path": "G1-MIG-01/G1_MIGRATION_SHA256_2.15.30.txt",
+      "acl_fix_2_sha256": "480105a5869e20bb87f2aaad1fd76f80f00dc793eb1c25fc00f1d14237854b6d",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 899,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/G1-MIG-01/G1_MIGRATION_SHA256_2.15.30.txt"
+    },
+    {
+      "path": "G1-MIG-01/README.md",
+      "acl_fix_2_sha256": "7cd603a3dac5760e38bbc455c4f649b775e66add4f2981e1274334be64177b39",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 2102,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/G1-MIG-01/README.md"
+    },
+    {
+      "path": "G1-MIG-01/bootstrap_roles.psql",
+      "acl_fix_2_sha256": "697392895b24a95150c240f32cea188bd37e5541898b5b7d85647d135761f90b",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 7055,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/G1-MIG-01/bootstrap_roles.psql"
+    },
+    {
+      "path": "G1-MIG-01/bootstrap_test_role.psql",
+      "acl_fix_2_sha256": "b86990a0191855c33ef017ac7c33858e27d5a03e6cbf62735b14fda1289f0b95",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 6604,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/G1-MIG-01/bootstrap_test_role.psql"
+    },
+    {
+      "path": "ITPROVISION_MASTER.md",
+      "acl_fix_2_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "audit8_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "acl_fix_2_bytes": 15425,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITPROVISION_MASTER.md"
+    },
+    {
+      "path": "ITProvision_0.3.0_Отчет.txt",
+      "acl_fix_2_sha256": "8385b3fd2a38aa35d6771b113ba305d3bdd1d8c1369da5515a9885b913242b32",
+      "audit8_sha256": "8385b3fd2a38aa35d6771b113ba305d3bdd1d8c1369da5515a9885b913242b32",
+      "acl_fix_2_bytes": 6915,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.3.0_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.4.0_Отчет.txt",
+      "acl_fix_2_sha256": "22b85df3e80869a2c0c3ac717580385ce8154cb14362e893c8ad49cda189fb3a",
+      "audit8_sha256": "22b85df3e80869a2c0c3ac717580385ce8154cb14362e893c8ad49cda189fb3a",
+      "acl_fix_2_bytes": 7785,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.4.0_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.5.0_Отчет.txt",
+      "acl_fix_2_sha256": "96240d55662ce4d4cc4f14e6e0e6369dab9c5147cc0c1cf4d271446f75e5d1a9",
+      "audit8_sha256": "96240d55662ce4d4cc4f14e6e0e6369dab9c5147cc0c1cf4d271446f75e5d1a9",
+      "acl_fix_2_bytes": 10152,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.5.0_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.1_Отчет.txt",
+      "acl_fix_2_sha256": "0178ae6148da5912f70c07130785389ddc99cbdf9d8dd7784213397ea85a4220",
+      "audit8_sha256": "0178ae6148da5912f70c07130785389ddc99cbdf9d8dd7784213397ea85a4220",
+      "acl_fix_2_bytes": 4604,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.1_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.2_Отчет.txt",
+      "acl_fix_2_sha256": "93d18a577ff835b24b0c9400cbd94f33ede4497f66595289e6b7fb6a362b8b82",
+      "audit8_sha256": "93d18a577ff835b24b0c9400cbd94f33ede4497f66595289e6b7fb6a362b8b82",
+      "acl_fix_2_bytes": 4565,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.2_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.3.1_Отчет.txt",
+      "acl_fix_2_sha256": "e2c31f6028385c235c9806ce5847febfc36b962ff003673b565f7a772fe32843",
+      "audit8_sha256": "e2c31f6028385c235c9806ce5847febfc36b962ff003673b565f7a772fe32843",
+      "acl_fix_2_bytes": 3688,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.3.1_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.3.2_Отчет.txt",
+      "acl_fix_2_sha256": "7cffadc998e6dc4faa31447d9d208ae8cef6ddb8a470ac9fcbe976b620497f10",
+      "audit8_sha256": "7cffadc998e6dc4faa31447d9d208ae8cef6ddb8a470ac9fcbe976b620497f10",
+      "acl_fix_2_bytes": 3684,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.3.2_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.3.3_Отчет.txt",
+      "acl_fix_2_sha256": "fddfe82983cde2e9bd18b0e38a5f99619c2fca84eae6e29a23423948987effd4",
+      "audit8_sha256": "fddfe82983cde2e9bd18b0e38a5f99619c2fca84eae6e29a23423948987effd4",
+      "acl_fix_2_bytes": 4084,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.3.3_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.6.3_Отчет.txt",
+      "acl_fix_2_sha256": "816d48569a5099638dbd02b0797e907e19dae0aaa18e0cb8c28b22f170775b6a",
+      "audit8_sha256": "816d48569a5099638dbd02b0797e907e19dae0aaa18e0cb8c28b22f170775b6a",
+      "acl_fix_2_bytes": 7325,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.6.3_Отчет.txt"
+    },
+    {
+      "path": "ITProvision_0.7.1-dev_AUDIT3_CHANGELOG.txt",
+      "acl_fix_2_sha256": "1c08fd375bbd33bceeab19a20a06a04575a432a05d7699ae677ba668bcf62fc5",
+      "audit8_sha256": "1c08fd375bbd33bceeab19a20a06a04575a432a05d7699ae677ba668bcf62fc5",
+      "acl_fix_2_bytes": 3359,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.7.1-dev_AUDIT3_CHANGELOG.txt"
+    },
+    {
+      "path": "ITProvision_0.7.1-dev_Audit_Update.txt",
+      "acl_fix_2_sha256": "1c54c693ea25101b49ea34c4dc12ffee1a2dc480e16f9593dccf4f10a5bdad14",
+      "audit8_sha256": "1c54c693ea25101b49ea34c4dc12ffee1a2dc480e16f9593dccf4f10a5bdad14",
+      "acl_fix_2_bytes": 4399,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.7.1-dev_Audit_Update.txt"
+    },
+    {
+      "path": "ITProvision_0.7.1-dev_Report.txt",
+      "acl_fix_2_sha256": "662c74148ff416fce7d4120c9654ef5e3758470b4413ad2f304e73059d5b9927",
+      "audit8_sha256": "662c74148ff416fce7d4120c9654ef5e3758470b4413ad2f304e73059d5b9927",
+      "acl_fix_2_bytes": 5134,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ITProvision_0.7.1-dev_Report.txt"
+    },
+    {
+      "path": "README.md",
+      "acl_fix_2_sha256": "18c38bea79d9f91c71bdf11098cc514c6c01dfc6e8b6394f626b47e52051fc22",
+      "audit8_sha256": "18c38bea79d9f91c71bdf11098cc514c6c01dfc6e8b6394f626b47e52051fc22",
+      "acl_fix_2_bytes": 36971,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/README.md"
+    },
+    {
+      "path": "SEC01_CANDIDATE_NOTES.md",
+      "acl_fix_2_sha256": "6497c74dab43d703ea4c85557452cd08b17f56be224bea2e0dbc04bf968126b8",
+      "audit8_sha256": "6497c74dab43d703ea4c85557452cd08b17f56be224bea2e0dbc04bf968126b8",
+      "acl_fix_2_bytes": 8616,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/SEC01_CANDIDATE_NOTES.md"
+    },
+    {
+      "path": "VERSION",
+      "acl_fix_2_sha256": "996e11e9459c8fe45d4f6c69eee0dfe9174b3646d314f5038e315ac023dc29ad",
+      "audit8_sha256": "996e11e9459c8fe45d4f6c69eee0dfe9174b3646d314f5038e315ac023dc29ad",
+      "acl_fix_2_bytes": 10,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/VERSION"
+    },
+    {
+      "path": "adapters/__init__.py",
+      "acl_fix_2_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "audit8_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "acl_fix_2_bytes": 0,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/adapters/__init__.py"
+    },
+    {
+      "path": "adapters/file_price.py",
+      "acl_fix_2_sha256": "8e9a7d874c63baf62369e02b3587691474f97bc1252754b4c76d7dff81f3a9c6",
+      "audit8_sha256": "8e9a7d874c63baf62369e02b3587691474f97bc1252754b4c76d7dff81f3a9c6",
+      "acl_fix_2_bytes": 7089,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/adapters/file_price.py"
+    },
+    {
+      "path": "adapters/test_supplier.py",
+      "acl_fix_2_sha256": "e06c6c6f64c790b9a3e7ecd9e2f8afad9007761ec26d2f9711a1834df8d36cbe",
+      "audit8_sha256": "e06c6c6f64c790b9a3e7ecd9e2f8afad9007761ec26d2f9711a1834df8d36cbe",
+      "acl_fix_2_bytes": 1812,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/adapters/test_supplier.py"
+    },
+    {
+      "path": "api.py",
+      "acl_fix_2_sha256": "e7dc031dfdb072e3c82388c1db5ba33262c8f669faeb78b30f6df076476cfcc1",
+      "audit8_sha256": "f58d2989155f046334002ee5f15ef9e26e863b019e3ee238a705ba81d28da2a7",
+      "acl_fix_2_bytes": 39995,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/api.py"
+    },
+    {
+      "path": "api_core.py",
+      "acl_fix_2_sha256": "f44c352eaa9fd22a3818645b42aa419e4884314310e8f4516dce070ca5d121d6",
+      "audit8_sha256": "f44c352eaa9fd22a3818645b42aa419e4884314310e8f4516dce070ca5d121d6",
+      "acl_fix_2_bytes": 10926,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/api_core.py"
+    },
+    {
+      "path": "api_service.py",
+      "acl_fix_2_sha256": "b7ceaf3cc605cec9f4065ce7cac2e3b9417bd7b369a1ec9811bc8ca1d1ad8b52",
+      "audit8_sha256": "b7ceaf3cc605cec9f4065ce7cac2e3b9417bd7b369a1ec9811bc8ca1d1ad8b52",
+      "acl_fix_2_bytes": 28999,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/api_service.py"
+    },
+    {
+      "path": "archive_names_zipfile.py",
+      "acl_fix_2_sha256": "2164a6db5a398dd5ac822f086c062482783826be247b80d6fd136e9fc1201ef1",
+      "audit8_sha256": "2164a6db5a398dd5ac822f086c062482783826be247b80d6fd136e9fc1201ef1",
+      "acl_fix_2_bytes": 2156,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/archive_names_zipfile.py"
+    },
+    {
+      "path": "compose.production.yaml",
+      "acl_fix_2_sha256": "82305e4afb0454659f656289fc85e97109b6e253cfe936db0cd9384763063d34",
+      "audit8_sha256": "b37a68afad855afa3e05eceae0f19372a0c0401c6dbe85aef0bd65db794d399f",
+      "acl_fix_2_bytes": 4662,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/compose.production.yaml"
+    },
+    {
+      "path": "compose.secrets.yaml",
+      "acl_fix_2_sha256": "95d809ab79675da889af666b0342840fad5223cdcea086c7b125b51af4768a28",
+      "audit8_sha256": "c59b388c0405cb8834c762fbba03baf82170583a09a77c86cd541fd94e61b13f",
+      "acl_fix_2_bytes": 358,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/compose.secrets.yaml"
+    },
+    {
+      "path": "compose.yaml",
+      "acl_fix_2_sha256": "e8b577dc935f9c332738484594237908db8c4319924cff75a2128a03c3b2b38e",
+      "audit8_sha256": "03b53eee35475dbba7b3332f47a2c46d9fae8d7e5ec69004d242716817a0bda9",
+      "acl_fix_2_bytes": 6738,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/compose.yaml"
+    },
+    {
+      "path": "config_guard.py",
+      "acl_fix_2_sha256": "91b46a6258cad8413e3a92b35b293e17961c9f2cb36b8bf62347d8896c2d4e88",
+      "audit8_sha256": "12443c52edbd5cede589e2f7264966bcff00d39143b10d7f80a4ea84a5408ba2",
+      "acl_fix_2_bytes": 7169,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/config_guard.py"
+    },
+    {
+      "path": "create_api_user.py",
+      "acl_fix_2_sha256": "04a63af5ee9fb04fa8e64b34e219643d7e3070b5f40a5545bbdaeb85dca0c9e4",
+      "audit8_sha256": "04a63af5ee9fb04fa8e64b34e219643d7e3070b5f40a5545bbdaeb85dca0c9e4",
+      "acl_fix_2_bytes": 2199,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/create_api_user.py"
+    },
+    {
+      "path": "creatium_connector.py",
+      "acl_fix_2_sha256": "3579d617dea98dc9c71dce72ff5c00c638c1eba667efa93811541837aca851d8",
+      "audit8_sha256": "3579d617dea98dc9c71dce72ff5c00c638c1eba667efa93811541837aca851d8",
+      "acl_fix_2_bytes": 22649,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/creatium_connector.py"
+    },
+    {
+      "path": "currency_rates.py",
+      "acl_fix_2_sha256": "c0a1748aab3c40ad41e1df75603b696005eeb8fab8be43030828fcdd1cfac0d7",
+      "audit8_sha256": "c0a1748aab3c40ad41e1df75603b696005eeb8fab8be43030828fcdd1cfac0d7",
+      "acl_fix_2_bytes": 15911,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/currency_rates.py"
+    },
+    {
+      "path": "data/.gitkeep",
+      "acl_fix_2_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "audit8_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "acl_fix_2_bytes": 0,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/data/.gitkeep"
+    },
+    {
+      "path": "db.py",
+      "acl_fix_2_sha256": "7877c894fd929e324c67b447eabd2782a834b12595cb0a688844e511faff38c9",
+      "audit8_sha256": "de8e864d749fc5d83e077a06d920f1cf3de779b8ecd5fa72d32414b5a0f21d13",
+      "acl_fix_2_bytes": 18517,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/db.py"
+    },
+    {
+      "path": "docs/00_MASTER/ARCHITECTURE.md",
+      "acl_fix_2_sha256": "5b6631403b24c4152d7b8fcae20c50cef4e9a03dbb7c37f849e0521574b552b1",
+      "audit8_sha256": "5b6631403b24c4152d7b8fcae20c50cef4e9a03dbb7c37f849e0521574b552b1",
+      "acl_fix_2_bytes": 13545,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/ARCHITECTURE.md"
+    },
+    {
+      "path": "docs/00_MASTER/DEV_PLAN_0.6.3.md",
+      "acl_fix_2_sha256": "12e663f6f65daac7f9c16c9add71a9fc755ca1e432514359c3ed1923e75ce0da",
+      "audit8_sha256": "12e663f6f65daac7f9c16c9add71a9fc755ca1e432514359c3ed1923e75ce0da",
+      "acl_fix_2_bytes": 5636,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/DEV_PLAN_0.6.3.md"
+    },
+    {
+      "path": "docs/00_MASTER/DEV_PLAN_0.6.4.md",
+      "acl_fix_2_sha256": "d1b91acdc801a3979fe2d708ccff617970f314848d8208f758a09a7bfd99dd55",
+      "audit8_sha256": "d1b91acdc801a3979fe2d708ccff617970f314848d8208f758a09a7bfd99dd55",
+      "acl_fix_2_bytes": 7724,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/DEV_PLAN_0.6.4.md"
+    },
+    {
+      "path": "docs/00_MASTER/DEV_PLAN_0.7.0.md",
+      "acl_fix_2_sha256": "6cd96a6af6862787dc35fecf62e67ead62b6141f3bbf16d7be4779d0ce445e17",
+      "audit8_sha256": "6cd96a6af6862787dc35fecf62e67ead62b6141f3bbf16d7be4779d0ce445e17",
+      "acl_fix_2_bytes": 5707,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/DEV_PLAN_0.7.0.md"
+    },
+    {
+      "path": "docs/00_MASTER/DEV_PLAN_0.7.1.md",
+      "acl_fix_2_sha256": "7c00f8073e5ffa8ba59ef48f8dfb758592722a52f00c4a497b5df22f51bd6a85",
+      "audit8_sha256": "7c00f8073e5ffa8ba59ef48f8dfb758592722a52f00c4a497b5df22f51bd6a85",
+      "acl_fix_2_bytes": 7764,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/DEV_PLAN_0.7.1.md"
+    },
+    {
+      "path": "docs/00_MASTER/ITPROVISION_MASTER.md",
+      "acl_fix_2_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "audit8_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "acl_fix_2_bytes": 15425,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/ITPROVISION_MASTER.md"
+    },
+    {
+      "path": "docs/00_MASTER/MODULE_READINESS.md",
+      "acl_fix_2_sha256": "851232ae457d7e6540ca07c2ec36544259b0096accf19f0d9bf817f4b8530076",
+      "audit8_sha256": "851232ae457d7e6540ca07c2ec36544259b0096accf19f0d9bf817f4b8530076",
+      "acl_fix_2_bytes": 4697,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/MODULE_READINESS.md"
+    },
+    {
+      "path": "docs/00_MASTER/PROJECT_REQUIREMENTS.md",
+      "acl_fix_2_sha256": "2b683200d2376668a7c50386d9098f49ed8456fa45f3c9049be13f815f118a91",
+      "audit8_sha256": "2b683200d2376668a7c50386d9098f49ed8456fa45f3c9049be13f815f118a91",
+      "acl_fix_2_bytes": 15709,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/PROJECT_REQUIREMENTS.md"
+    },
+    {
+      "path": "docs/00_MASTER/ROADMAP.md",
+      "acl_fix_2_sha256": "ba873f147e964054ccc16aa01e76fbd5dce4d6e1cc88caed3b682123889df7db",
+      "audit8_sha256": "ba873f147e964054ccc16aa01e76fbd5dce4d6e1cc88caed3b682123889df7db",
+      "acl_fix_2_bytes": 5096,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/ROADMAP.md"
+    },
+    {
+      "path": "docs/00_MASTER/images/architecture-target.png",
+      "acl_fix_2_sha256": "3e1b5a1756b6f9ecdf7e795b54375efee90af91538263ab172582f1c07104176",
+      "audit8_sha256": "3e1b5a1756b6f9ecdf7e795b54375efee90af91538263ab172582f1c07104176",
+      "acl_fix_2_bytes": 118957,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/00_MASTER/images/architecture-target.png"
+    },
+    {
+      "path": "docs/01_DECISIONS/ARCHITECTURE_DECISIONS.md",
+      "acl_fix_2_sha256": "7fd2b6aa020f0ecc3616355742eab44b9dd96215168c245a51a1028e55a220c2",
+      "audit8_sha256": "7fd2b6aa020f0ecc3616355742eab44b9dd96215168c245a51a1028e55a220c2",
+      "acl_fix_2_bytes": 34826,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/01_DECISIONS/ARCHITECTURE_DECISIONS.md"
+    },
+    {
+      "path": "docs/02_DATABASE/DATABASE_SCHEMA.md",
+      "acl_fix_2_sha256": "b054ee56e435ab45f08d84866409ef0557c8fa0d6b0bab94df362019a2484573",
+      "audit8_sha256": "b054ee56e435ab45f08d84866409ef0557c8fa0d6b0bab94df362019a2484573",
+      "acl_fix_2_bytes": 15947,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/02_DATABASE/DATABASE_SCHEMA.md"
+    },
+    {
+      "path": "docs/02_DATABASE/MIGRATIONS_HISTORY.md",
+      "acl_fix_2_sha256": "63d43d37376e4089b722d2f83562f46e6d74c45b52453b691854d5cb6e45c231",
+      "audit8_sha256": "63d43d37376e4089b722d2f83562f46e6d74c45b52453b691854d5cb6e45c231",
+      "acl_fix_2_bytes": 4453,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/02_DATABASE/MIGRATIONS_HISTORY.md"
+    },
+    {
+      "path": "docs/03_MODULES/API.md",
+      "acl_fix_2_sha256": "9da3ef763327285cd3cb9f7274477442e044d3ea6902d8542e6af421f2db3cdc",
+      "audit8_sha256": "9da3ef763327285cd3cb9f7274477442e044d3ea6902d8542e6af421f2db3cdc",
+      "acl_fix_2_bytes": 10678,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/API.md"
+    },
+    {
+      "path": "docs/03_MODULES/IMPORT_ENGINE.md",
+      "acl_fix_2_sha256": "f2ee836aee4a76d0d7019ad737d4d10f666c4bbad7890528dc84cc2267cd20ea",
+      "audit8_sha256": "f2ee836aee4a76d0d7019ad737d4d10f666c4bbad7890528dc84cc2267cd20ea",
+      "acl_fix_2_bytes": 3983,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/IMPORT_ENGINE.md"
+    },
+    {
+      "path": "docs/03_MODULES/MATCHING_ENGINE.md",
+      "acl_fix_2_sha256": "d02c810385d99d438d0ccb5e3f5f54a89788325b23ab3bd3866ceff2b3a2b8b0",
+      "audit8_sha256": "d02c810385d99d438d0ccb5e3f5f54a89788325b23ab3bd3866ceff2b3a2b8b0",
+      "acl_fix_2_bytes": 2683,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/MATCHING_ENGINE.md"
+    },
+    {
+      "path": "docs/03_MODULES/NORMALIZER.md",
+      "acl_fix_2_sha256": "591d6feffec7fb37a2d32675f8331a681079a95ae817e58adc672e83dc80385b",
+      "audit8_sha256": "591d6feffec7fb37a2d32675f8331a681079a95ae817e58adc672e83dc80385b",
+      "acl_fix_2_bytes": 4377,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/NORMALIZER.md"
+    },
+    {
+      "path": "docs/03_MODULES/PRICING_ENGINE.md",
+      "acl_fix_2_sha256": "cbcff4d6d14b75aa372b90b251132951adafce17aad9b5629ff933dd080d0d5d",
+      "audit8_sha256": "cbcff4d6d14b75aa372b90b251132951adafce17aad9b5629ff933dd080d0d5d",
+      "acl_fix_2_bytes": 4556,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/PRICING_ENGINE.md"
+    },
+    {
+      "path": "docs/03_MODULES/PUBLISHER.md",
+      "acl_fix_2_sha256": "86d7028385c5711b13e1df91f85faf1d503e6c793263959a7f0680284e2c6cb3",
+      "audit8_sha256": "86d7028385c5711b13e1df91f85faf1d503e6c793263959a7f0680284e2c6cb3",
+      "acl_fix_2_bytes": 8027,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/PUBLISHER.md"
+    },
+    {
+      "path": "docs/03_MODULES/SCHEDULER.md",
+      "acl_fix_2_sha256": "a646024656bbf92e01a58c00b95500dbdc79958503a10ca9fdfd7052533beeee",
+      "audit8_sha256": "a646024656bbf92e01a58c00b95500dbdc79958503a10ca9fdfd7052533beeee",
+      "acl_fix_2_bytes": 2838,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/SCHEDULER.md"
+    },
+    {
+      "path": "docs/03_MODULES/SUPPLIER_ADAPTERS.md",
+      "acl_fix_2_sha256": "f700c04956f89ea9a33eec5ffb2b320966ab8e98ecae61bcd1b488f4ee812214",
+      "audit8_sha256": "f700c04956f89ea9a33eec5ffb2b320966ab8e98ecae61bcd1b488f4ee812214",
+      "acl_fix_2_bytes": 4458,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/SUPPLIER_ADAPTERS.md"
+    },
+    {
+      "path": "docs/03_MODULES/WORKER.md",
+      "acl_fix_2_sha256": "04c97453c466886ef3db844083cbc01728e94812cf57601f6280601edc62ae46",
+      "audit8_sha256": "04c97453c466886ef3db844083cbc01728e94812cf57601f6280601edc62ae46",
+      "acl_fix_2_bytes": 4500,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/03_MODULES/WORKER.md"
+    },
+    {
+      "path": "docs/04_INTEGRATIONS/CREATIUM.md",
+      "acl_fix_2_sha256": "6d9d4f3ea5d9bfe1c413f960720bd74790acfd96f7a5a419095e25b6570176aa",
+      "audit8_sha256": "6d9d4f3ea5d9bfe1c413f960720bd74790acfd96f7a5a419095e25b6570176aa",
+      "acl_fix_2_bytes": 18021,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/04_INTEGRATIONS/CREATIUM.md"
+    },
+    {
+      "path": "docs/04_INTEGRATIONS/CREATIUM_CARD_MOCKUP.html",
+      "acl_fix_2_sha256": "3d576d0063239b00c8f6c0d6eb2fbfc890bed41389f2324da9edb254ae6f0191",
+      "audit8_sha256": "3d576d0063239b00c8f6c0d6eb2fbfc890bed41389f2324da9edb254ae6f0191",
+      "acl_fix_2_bytes": 30606,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/04_INTEGRATIONS/CREATIUM_CARD_MOCKUP.html"
+    },
+    {
+      "path": "docs/04_INTEGRATIONS/OCS.md",
+      "acl_fix_2_sha256": "1e5c5f8650393cf413257cbe42a0a6840ee6de84db189b24c9cb0adb8da2b5b3",
+      "audit8_sha256": "1e5c5f8650393cf413257cbe42a0a6840ee6de84db189b24c9cb0adb8da2b5b3",
+      "acl_fix_2_bytes": 3260,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/04_INTEGRATIONS/OCS.md"
+    },
+    {
+      "path": "docs/05_RELEASES/CHANGELOG.md",
+      "acl_fix_2_sha256": "692e45aa9ebb472892a5fb1c669f747d0bd82f2db96cbbefed883c4b8ca2a7d3",
+      "audit8_sha256": "692e45aa9ebb472892a5fb1c669f747d0bd82f2db96cbbefed883c4b8ca2a7d3",
+      "acl_fix_2_bytes": 26614,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/05_RELEASES/CHANGELOG.md"
+    },
+    {
+      "path": "docs/05_RELEASES/RELEASE_STATUS.md",
+      "acl_fix_2_sha256": "9a11f331c8a726978193a9c64d143c0c7c7cd27165d7b5d9ff0ee001eb4d6d23",
+      "audit8_sha256": "9a11f331c8a726978193a9c64d143c0c7c7cd27165d7b5d9ff0ee001eb4d6d23",
+      "acl_fix_2_bytes": 4577,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/05_RELEASES/RELEASE_STATUS.md"
+    },
+    {
+      "path": "docs/05_RELEASES/TEST_REPORT.md",
+      "acl_fix_2_sha256": "7b73239b63343599b11751f2459e0b570ead809e60a3a1e132d359daacb1e19b",
+      "audit8_sha256": "7b73239b63343599b11751f2459e0b570ead809e60a3a1e132d359daacb1e19b",
+      "acl_fix_2_bytes": 6419,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/05_RELEASES/TEST_REPORT.md"
+    },
+    {
+      "path": "docs/05_RELEASES/TEST_REPORT_HISTORY_2.6.md",
+      "acl_fix_2_sha256": "7be8b072163de1e900255df25375ad51125546738156c546c3b81e813f5304d2",
+      "audit8_sha256": "7be8b072163de1e900255df25375ad51125546738156c546c3b81e813f5304d2",
+      "acl_fix_2_bytes": 35679,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/05_RELEASES/TEST_REPORT_HISTORY_2.6.md"
+    },
+    {
+      "path": "docs/06_HANDOFF/CURRENT_STATE.md",
+      "acl_fix_2_sha256": "28d8290d70e5cb17c17e91010a2878e63f06047904a92f9faa2baf8ed14bbc40",
+      "audit8_sha256": "28d8290d70e5cb17c17e91010a2878e63f06047904a92f9faa2baf8ed14bbc40",
+      "acl_fix_2_bytes": 9243,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/06_HANDOFF/CURRENT_STATE.md"
+    },
+    {
+      "path": "docs/06_HANDOFF/NEXT_CHAT_INSTRUCTIONS.md",
+      "acl_fix_2_sha256": "2defc73b0845703f27f3597b2fee0c0c04e24a13d311f464795f667c4e21ceb0",
+      "audit8_sha256": "2defc73b0845703f27f3597b2fee0c0c04e24a13d311f464795f667c4e21ceb0",
+      "acl_fix_2_bytes": 3958,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/06_HANDOFF/NEXT_CHAT_INSTRUCTIONS.md"
+    },
+    {
+      "path": "docs/07_RECONCILIATION/RECONCILIATION_1.0_vs_0.6.3.3.md",
+      "acl_fix_2_sha256": "30dbd7611ca763227e88d2f26d52dd2430a15187820ce73bb139681f160773bf",
+      "audit8_sha256": "30dbd7611ca763227e88d2f26d52dd2430a15187820ce73bb139681f160773bf",
+      "acl_fix_2_bytes": 10066,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/07_RECONCILIATION/RECONCILIATION_1.0_vs_0.6.3.3.md"
+    },
+    {
+      "path": "docs/07_RECONCILIATION/RECONCILIATION_2.7.md",
+      "acl_fix_2_sha256": "51259cb934fec88525244e84c1633750401fc35498f8fd4e5901510d939f7690",
+      "audit8_sha256": "51259cb934fec88525244e84c1633750401fc35498f8fd4e5901510d939f7690",
+      "acl_fix_2_bytes": 6138,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/07_RECONCILIATION/RECONCILIATION_2.7.md"
+    },
+    {
+      "path": "docs/07_RECONCILIATION/RECONCILIATION_2.8.md",
+      "acl_fix_2_sha256": "4412162a000712b78d2288d5cfee02591d38ba63c83a128947c2a7ebfb867f18",
+      "audit8_sha256": "4412162a000712b78d2288d5cfee02591d38ba63c83a128947c2a7ebfb867f18",
+      "acl_fix_2_bytes": 4344,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/07_RECONCILIATION/RECONCILIATION_2.8.md"
+    },
+    {
+      "path": "docs/07_RECONCILIATION/RECONCILIATION_2.9.md",
+      "acl_fix_2_sha256": "8d8531e0daec4cba5041b1dbaf4e7fc397fe074334dbbfc2fc5ceb90a4e8a0f5",
+      "audit8_sha256": "8d8531e0daec4cba5041b1dbaf4e7fc397fe074334dbbfc2fc5ceb90a4e8a0f5",
+      "acl_fix_2_bytes": 3889,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/07_RECONCILIATION/RECONCILIATION_2.9.md"
+    },
+    {
+      "path": "docs/08_STANDARDS/ENCODING_STANDARD.md",
+      "acl_fix_2_sha256": "619ab4e30f3b70d2b7506b454f50066e7ea8c90fb7faafc780ad4c0aae2daabc",
+      "audit8_sha256": "619ab4e30f3b70d2b7506b454f50066e7ea8c90fb7faafc780ad4c0aae2daabc",
+      "acl_fix_2_bytes": 11479,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/08_STANDARDS/ENCODING_STANDARD.md"
+    },
+    {
+      "path": "docs/08_STANDARDS/GIT_WORKFLOW.md",
+      "acl_fix_2_sha256": "d4e70cc4b93f72fe3ebe5afc8df754060ee74889c399a78edad4278e6111d31c",
+      "audit8_sha256": "d4e70cc4b93f72fe3ebe5afc8df754060ee74889c399a78edad4278e6111d31c",
+      "acl_fix_2_bytes": 6117,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/08_STANDARDS/GIT_WORKFLOW.md"
+    },
+    {
+      "path": "docs/08_STANDARDS/SECRETS_STANDARD.md",
+      "acl_fix_2_sha256": "55bd43e9d81ae9f7eacb1836fc4bdc100c4df1d4a82f0001c168d812afcc287f",
+      "audit8_sha256": "55bd43e9d81ae9f7eacb1836fc4bdc100c4df1d4a82f0001c168d812afcc287f",
+      "acl_fix_2_bytes": 5034,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/08_STANDARDS/SECRETS_STANDARD.md"
+    },
+    {
+      "path": "docs/09_RISKS/RISK_REGISTER.md",
+      "acl_fix_2_sha256": "656c0161d476e3b032943fd1c133c6a2ec6c7d0c204ec7b22fd61365aa1dfd38",
+      "audit8_sha256": "656c0161d476e3b032943fd1c133c6a2ec6c7d0c204ec7b22fd61365aa1dfd38",
+      "acl_fix_2_bytes": 14155,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/docs/09_RISKS/RISK_REGISTER.md"
+    },
+    {
+      "path": "export/.gitkeep",
+      "acl_fix_2_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "audit8_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "acl_fix_2_bytes": 0,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/export/.gitkeep"
+    },
+    {
+      "path": "importer.py",
+      "acl_fix_2_sha256": "7f86f5eb23ab748701160f526307a62a452deceef3438cc7996c6cf272eb5e3f",
+      "audit8_sha256": "7f86f5eb23ab748701160f526307a62a452deceef3438cc7996c6cf272eb5e3f",
+      "acl_fix_2_bytes": 10312,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/importer.py"
+    },
+    {
+      "path": "legacy/README.md",
+      "acl_fix_2_sha256": "a9acc65ba5df7a4f4c1c5cea34fe048cb382e888ab1c143539cd18ee2e42f7c8",
+      "audit8_sha256": "a9acc65ba5df7a4f4c1c5cea34fe048cb382e888ab1c143539cd18ee2e42f7c8",
+      "acl_fix_2_bytes": 1370,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/legacy/README.md"
+    },
+    {
+      "path": "legacy/sync.py",
+      "acl_fix_2_sha256": "448476cb51e9e8fc9bf03ae634e41c2aa573eebd1ad7f89af11ddf11f9aabe6e",
+      "audit8_sha256": "448476cb51e9e8fc9bf03ae634e41c2aa573eebd1ad7f89af11ddf11f9aabe6e",
+      "acl_fix_2_bytes": 25210,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/legacy/sync.py"
+    },
+    {
+      "path": "matching.py",
+      "acl_fix_2_sha256": "58d2eb16869959b3d8f5227f34062d433c684c56e7b804fbea8d15bc63f3da5e",
+      "audit8_sha256": "58d2eb16869959b3d8f5227f34062d433c684c56e7b804fbea8d15bc63f3da5e",
+      "acl_fix_2_bytes": 11876,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/matching.py"
+    },
+    {
+      "path": "migration_security.py",
+      "acl_fix_2_sha256": "19c421a4aa5edbfbf7d087b2ffd6d86cc24c841219ffb41c8dd56e6582f050b9",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 7292,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migration_security.py"
+    },
+    {
+      "path": "migration_service.py",
+      "acl_fix_2_sha256": "8f545824640ba7b485f0b30a15cec40c2bd3547199af056675f64fe598dc7fab",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 11308,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migration_service.py"
+    },
+    {
+      "path": "migrations/001_initial_schema.sql",
+      "acl_fix_2_sha256": "2047376296249c566d881eee510a884d5f9c8a9e0f6c7fe188ce992fbbd3d3b9",
+      "audit8_sha256": "2047376296249c566d881eee510a884d5f9c8a9e0f6c7fe188ce992fbbd3d3b9",
+      "acl_fix_2_bytes": 5629,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/001_initial_schema.sql"
+    },
+    {
+      "path": "migrations/002_product_matching.sql",
+      "acl_fix_2_sha256": "65bed8c5e7dc2b7e6bd3f01dddcb5d96026fa9b68643004690fc0874f514f10b",
+      "audit8_sha256": "65bed8c5e7dc2b7e6bd3f01dddcb5d96026fa9b68643004690fc0874f514f10b",
+      "acl_fix_2_bytes": 2396,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/002_product_matching.sql"
+    },
+    {
+      "path": "migrations/003_pricing.sql",
+      "acl_fix_2_sha256": "02185b7d6c7d66984746893715a691ec480823b125058780c16ea8c0788d0993",
+      "audit8_sha256": "02185b7d6c7d66984746893715a691ec480823b125058780c16ea8c0788d0993",
+      "acl_fix_2_bytes": 3717,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/003_pricing.sql"
+    },
+    {
+      "path": "migrations/004_supplier_registry.sql",
+      "acl_fix_2_sha256": "94209baff2846678596f66b322ada29cd2b4d9f256b11a49b1cc15094bf8bc05",
+      "audit8_sha256": "94209baff2846678596f66b322ada29cd2b4d9f256b11a49b1cc15094bf8bc05",
+      "acl_fix_2_bytes": 3178,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/004_supplier_registry.sql"
+    },
+    {
+      "path": "migrations/005_scheduler_queue.sql",
+      "acl_fix_2_sha256": "64ebefa8a6ecd8fa0b73c69bfcd898fd7b7f6d526fafbbfc8828cb76b31f4c27",
+      "audit8_sha256": "64ebefa8a6ecd8fa0b73c69bfcd898fd7b7f6d526fafbbfc8828cb76b31f4c27",
+      "acl_fix_2_bytes": 1913,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/005_scheduler_queue.sql"
+    },
+    {
+      "path": "migrations/006_worker_execution.sql",
+      "acl_fix_2_sha256": "7812047e595f095eda0748062c5fbf11e7f3a65790ee256336ef6c60bebce851",
+      "audit8_sha256": "7812047e595f095eda0748062c5fbf11e7f3a65790ee256336ef6c60bebce851",
+      "acl_fix_2_bytes": 316,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/006_worker_execution.sql"
+    },
+    {
+      "path": "migrations/007_secret_ref_contract.sql",
+      "acl_fix_2_sha256": "68ee4d1f9a45c4115c03fb1b5f18fbbd439f7a2ed989a13e8928250f941ca0c2",
+      "audit8_sha256": "68ee4d1f9a45c4115c03fb1b5f18fbbd439f7a2ed989a13e8928250f941ca0c2",
+      "acl_fix_2_bytes": 1227,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/007_secret_ref_contract.sql"
+    },
+    {
+      "path": "migrations/008_api_users.sql",
+      "acl_fix_2_sha256": "8a9c3a4f75333785009011849a9a5cb7d2605b672b91db872a71910fcdda8fd0",
+      "audit8_sha256": "8a9c3a4f75333785009011849a9a5cb7d2605b672b91db872a71910fcdda8fd0",
+      "acl_fix_2_bytes": 764,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/008_api_users.sql"
+    },
+    {
+      "path": "migrations/009_file_price_sources.sql",
+      "acl_fix_2_sha256": "c98a38b572c9041de45cffcf527ebfb48e6b4faa829498447e0d9ba31277bbc7",
+      "audit8_sha256": "c98a38b572c9041de45cffcf527ebfb48e6b4faa829498447e0d9ba31277bbc7",
+      "acl_fix_2_bytes": 1111,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/009_file_price_sources.sql"
+    },
+    {
+      "path": "migrations/010_publisher_creatium.sql",
+      "acl_fix_2_sha256": "67e66ed72ae8158ed0d2b3f1a698b31a403ecf99061ac30bbf922c80582fc520",
+      "audit8_sha256": "67e66ed72ae8158ed0d2b3f1a698b31a403ecf99061ac30bbf922c80582fc520",
+      "acl_fix_2_bytes": 19997,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/migrations/010_publisher_creatium.sql"
+    },
+    {
+      "path": "mock_server.py",
+      "acl_fix_2_sha256": "5093d03869b601631bc415d71fe9ff2754991f47840b39f4c11a6ff29e518498",
+      "audit8_sha256": "5093d03869b601631bc415d71fe9ff2754991f47840b39f4c11a6ff29e518498",
+      "acl_fix_2_bytes": 10021,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/mock_server.py"
+    },
+    {
+      "path": "normalizer.py",
+      "acl_fix_2_sha256": "8fb46de4de875394062f88190fd107894b0f3b8a01f95e9e9170222210062344",
+      "audit8_sha256": "8fb46de4de875394062f88190fd107894b0f3b8a01f95e9e9170222210062344",
+      "acl_fix_2_bytes": 7724,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/normalizer.py"
+    },
+    {
+      "path": "ocs_adapter.py",
+      "acl_fix_2_sha256": "e3e83bb3bd440985374158555233bcb125a8d20e39d37feb8b7c2ca3653a67c5",
+      "audit8_sha256": "e3e83bb3bd440985374158555233bcb125a8d20e39d37feb8b7c2ca3653a67c5",
+      "acl_fix_2_bytes": 9495,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ocs_adapter.py"
+    },
+    {
+      "path": "ocs_client.py",
+      "acl_fix_2_sha256": "2ce3613637dc08c4d0b59edd2f3deea17ff5db0f1571ea99f8054bb1023aad00",
+      "audit8_sha256": "2ce3613637dc08c4d0b59edd2f3deea17ff5db0f1571ea99f8054bb1023aad00",
+      "acl_fix_2_bytes": 10791,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/ocs_client.py"
+    },
+    {
+      "path": "price_sources.py",
+      "acl_fix_2_sha256": "651c5221f5091eb24f68bc8a720037b7e66be6e090b8b3b7a170b61136227041",
+      "audit8_sha256": "651c5221f5091eb24f68bc8a720037b7e66be6e090b8b3b7a170b61136227041",
+      "acl_fix_2_bytes": 20680,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/price_sources.py"
+    },
+    {
+      "path": "pricing.py",
+      "acl_fix_2_sha256": "2adb944506c41fe190df7965155bf775565e9bcd316c0bd11c5c98bba65a58aa",
+      "audit8_sha256": "2adb944506c41fe190df7965155bf775565e9bcd316c0bd11c5c98bba65a58aa",
+      "acl_fix_2_bytes": 21135,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/pricing.py"
+    },
+    {
+      "path": "production_health.py",
+      "acl_fix_2_sha256": "cdb96b2f2d5f4e1941b1d6631bf1060498a5dd413fddb9569efe691f804b3362",
+      "audit8_sha256": "cdb96b2f2d5f4e1941b1d6631bf1060498a5dd413fddb9569efe691f804b3362",
+      "acl_fix_2_bytes": 667,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/production_health.py"
+    },
+    {
+      "path": "public_properties.py",
+      "acl_fix_2_sha256": "a057fb8d63452ce7dd6f200d34d21fc384fd7bc87ecf2d379f10d7d3fe8c7254",
+      "audit8_sha256": "a057fb8d63452ce7dd6f200d34d21fc384fd7bc87ecf2d379f10d7d3fe8c7254",
+      "acl_fix_2_bytes": 6495,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/public_properties.py"
+    },
+    {
+      "path": "register_file_suppliers.py",
+      "acl_fix_2_sha256": "f93e2243556ab723ccd5994a799c8bd63be8ad6c64ac86ec25c6384a6cb1cde8",
+      "audit8_sha256": "f93e2243556ab723ccd5994a799c8bd63be8ad6c64ac86ec25c6384a6cb1cde8",
+      "acl_fix_2_bytes": 5136,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/register_file_suppliers.py"
+    },
+    {
+      "path": "requirements.txt",
+      "acl_fix_2_sha256": "df98095d2ba3cb4283796e7e62b370d995367be48372df542115cb86cd52bc3b",
+      "audit8_sha256": "df98095d2ba3cb4283796e7e62b370d995367be48372df542115cb86cd52bc3b",
+      "acl_fix_2_bytes": 147,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/requirements.txt"
+    },
+    {
+      "path": "run_import.py",
+      "acl_fix_2_sha256": "b8f5dec435b2cadfeba72e99d0aa96afc93e2d3ec5b183e5e2146c61ece7a296",
+      "audit8_sha256": "e66637d3958dea3f13e7f5efca50d4ceae58396c832e6003e4629878c5f4f360",
+      "acl_fix_2_bytes": 1045,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/run_import.py"
+    },
+    {
+      "path": "run_matching.py",
+      "acl_fix_2_sha256": "bcce8ed00a06125ef0e5443333278a1acb49ba729d8c640025f1a4190184d3e8",
+      "audit8_sha256": "637d2b47f7b0c3628250906bb88365fde612e1c027781e1aca7437d9343a9ec7",
+      "acl_fix_2_bytes": 320,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/run_matching.py"
+    },
+    {
+      "path": "run_pricing.py",
+      "acl_fix_2_sha256": "39d08e9d31ae8cf9048a4844b4908f53f1cb38d2ae13975f8c15b2b497800ee1",
+      "audit8_sha256": "6f72b1f5c206fb9b8604e6ef7dab50ea5e30fec742770166386a4cc7f350417f",
+      "acl_fix_2_bytes": 519,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/run_pricing.py"
+    },
+    {
+      "path": "run_tests.ps1",
+      "acl_fix_2_sha256": "d465f0c5eac598a9658854bce850db2167002363f34ce788e90807007959c4f6",
+      "audit8_sha256": "a428657d7e947bbd90b53346f0ee65f023a3fd991efd8586e8f2910a1ed0a9c4",
+      "acl_fix_2_bytes": 1744,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/run_tests.ps1"
+    },
+    {
+      "path": "schedule_utils.py",
+      "acl_fix_2_sha256": "83c4c2697103f805bfc05e701a7043d07bbe2fa90813a72749f8530eefc6a06a",
+      "audit8_sha256": "83c4c2697103f805bfc05e701a7043d07bbe2fa90813a72749f8530eefc6a06a",
+      "acl_fix_2_bytes": 3778,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/schedule_utils.py"
+    },
+    {
+      "path": "scheduler_service.py",
+      "acl_fix_2_sha256": "1cc9d128a5a1af289c66daa2113ca00dbdc22a7d04cfc02f4c38bba64f940436",
+      "audit8_sha256": "693d6fd0cf3065d9d273f312eb27a3d204424e4e8639b2ddf53bea25ccb8f92b",
+      "acl_fix_2_bytes": 5720,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/scheduler_service.py"
+    },
+    {
+      "path": "security_policy.py",
+      "acl_fix_2_sha256": "7607173d3b6cf6966aadbaca5c6d42831aeac433e6eb7898e1be634f5fb2e8c3",
+      "audit8_sha256": "529e98a20c27a88d5e9a667dd976572746667edc8eae518e0e848ae64eacbe99",
+      "acl_fix_2_bytes": 4403,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/security_policy.py"
+    },
+    {
+      "path": "supplier_contract.py",
+      "acl_fix_2_sha256": "3eca868b7619481ad0905fe57212ecb69ba2a12995156ae7873eba233fbf8904",
+      "audit8_sha256": "3eca868b7619481ad0905fe57212ecb69ba2a12995156ae7873eba233fbf8904",
+      "acl_fix_2_bytes": 3222,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/supplier_contract.py"
+    },
+    {
+      "path": "supplier_registry.py",
+      "acl_fix_2_sha256": "0db1085fb56544c37ffba3521b39a081813929919c1ebbfa543745fa80b2ece0",
+      "audit8_sha256": "0db1085fb56544c37ffba3521b39a081813929919c1ebbfa543745fa80b2ece0",
+      "acl_fix_2_bytes": 9725,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/supplier_registry.py"
+    },
+    {
+      "path": "supplier_validation.py",
+      "acl_fix_2_sha256": "4c5b5098a09282d807d0c7db64384dd75dcb26b8f6dfd46c3e06f294e059b81f",
+      "audit8_sha256": "4c5b5098a09282d807d0c7db64384dd75dcb26b8f6dfd46c3e06f294e059b81f",
+      "acl_fix_2_bytes": 2246,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/supplier_validation.py"
+    },
+    {
+      "path": "tests/__init__.py",
+      "acl_fix_2_sha256": "771da068456439192b1e1e8e2b696ee5294fe2cbc65842eb00bc395a1ba19313",
+      "audit8_sha256": "771da068456439192b1e1e8e2b696ee5294fe2cbc65842eb00bc395a1ba19313",
+      "acl_fix_2_bytes": 217,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/__init__.py"
+    },
+    {
+      "path": "tests/audit7_runtime.py",
+      "acl_fix_2_sha256": "9e1891882b3d090b6ffd97f767ba5196d5c339732cbfe74ef2e95e624a7afcae",
+      "audit8_sha256": "9e1891882b3d090b6ffd97f767ba5196d5c339732cbfe74ef2e95e624a7afcae",
+      "acl_fix_2_bytes": 4760,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/audit7_runtime.py"
+    },
+    {
+      "path": "tests/integration.py",
+      "acl_fix_2_sha256": "4556d7ba2574878901ac99ed8e3de36ad7366df842929d675766eb82482fd89d",
+      "audit8_sha256": "4556d7ba2574878901ac99ed8e3de36ad7366df842929d675766eb82482fd89d",
+      "acl_fix_2_bytes": 9839,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/integration.py"
+    },
+    {
+      "path": "tests/pg16_g1_security_acceptance.py",
+      "acl_fix_2_sha256": "c41f510a69340dd15be6641f89be5beb20d102be791035e0639043b1d8afe2bd",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 4659,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/pg16_g1_security_acceptance.py"
+    },
+    {
+      "path": "tests/postgres_integration.py",
+      "acl_fix_2_sha256": "6d19408039eccd2478b437a23e9176e283fe216b4c04bc57ce0b84898e8608c0",
+      "audit8_sha256": "43d1ab758d22b6dd088a3187233bcf301134fb016e5398bcc1a2d9208cce9558",
+      "acl_fix_2_bytes": 55640,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/postgres_integration.py"
+    },
+    {
+      "path": "tests/run_postgres_integration.py",
+      "acl_fix_2_sha256": "4a108a29041c111dfe8488f1f2396b7b54d53a7c9047e7419f220361ea5c9a2f",
+      "audit8_sha256": "6c801ee13bec44c0ccd043194cfe7d9c37d1354e4b0c513f3cb1692f5cdcf85c",
+      "acl_fix_2_bytes": 825,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/run_postgres_integration.py"
+    },
+    {
+      "path": "tests/test_adapter.py",
+      "acl_fix_2_sha256": "1fa557f51eb194f27a78b33cd592818611256da7e7b7e84e9f603d9196f92c46",
+      "audit8_sha256": "1fa557f51eb194f27a78b33cd592818611256da7e7b7e84e9f603d9196f92c46",
+      "acl_fix_2_bytes": 5559,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_adapter.py"
+    },
+    {
+      "path": "tests/test_api_core.py",
+      "acl_fix_2_sha256": "1608c3fdc6ab4945feb2080e5cbe9a19c43940c6950efe3d49fe9d85f7b46324",
+      "audit8_sha256": "1608c3fdc6ab4945feb2080e5cbe9a19c43940c6950efe3d49fe9d85f7b46324",
+      "acl_fix_2_bytes": 5838,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_api_core.py"
+    },
+    {
+      "path": "tests/test_api_readiness.py",
+      "acl_fix_2_sha256": "84299fbdcf83f9e458d9ef740467ec532f5688e119e7b7a0d132edc74e7091e6",
+      "audit8_sha256": "e2df05ac7170678ee6dd5955d5f62a5e52417b51bcf94c3778e55e9c190a2e87",
+      "acl_fix_2_bytes": 2453,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_api_readiness.py"
+    },
+    {
+      "path": "tests/test_audit7_deep.py",
+      "acl_fix_2_sha256": "bd9afa9530f4b706ff348efa2d27811049c88758972615679a85fd5a9c2ca55b",
+      "audit8_sha256": "bd9afa9530f4b706ff348efa2d27811049c88758972615679a85fd5a9c2ca55b",
+      "acl_fix_2_bytes": 10913,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_audit7_deep.py"
+    },
+    {
+      "path": "tests/test_audit7_logging.py",
+      "acl_fix_2_sha256": "d8beec52cf65d683b2e2ed35df9361c04c959d1077965a3b0598181682e066b2",
+      "audit8_sha256": "d8beec52cf65d683b2e2ed35df9361c04c959d1077965a3b0598181682e066b2",
+      "acl_fix_2_bytes": 2154,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_audit7_logging.py"
+    },
+    {
+      "path": "tests/test_audit7_security.py",
+      "acl_fix_2_sha256": "46ce1ef1cdd098f9664bb42dcf5b9a9deaf1b94c8929f2fea86f4c1df22938c6",
+      "audit8_sha256": "46ce1ef1cdd098f9664bb42dcf5b9a9deaf1b94c8929f2fea86f4c1df22938c6",
+      "acl_fix_2_bytes": 4945,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_audit7_security.py"
+    },
+    {
+      "path": "tests/test_audit8_com_integration.py",
+      "acl_fix_2_sha256": "a18ed99d631a3d4f0bcd6ebbe395c593770914da62095bc2b37b78557bfa95bf",
+      "audit8_sha256": "a18ed99d631a3d4f0bcd6ebbe395c593770914da62095bc2b37b78557bfa95bf",
+      "acl_fix_2_bytes": 9186,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_audit8_com_integration.py"
+    },
+    {
+      "path": "tests/test_audit8_commercial.py",
+      "acl_fix_2_sha256": "4e5cd292039f66a99185bd733cc5e25e19f42237f9ebc83adbb3a95d6e1ff5bd",
+      "audit8_sha256": "4e5cd292039f66a99185bd733cc5e25e19f42237f9ebc83adbb3a95d6e1ff5bd",
+      "acl_fix_2_bytes": 2820,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_audit8_commercial.py"
+    },
+    {
+      "path": "tests/test_creatium_connector.py",
+      "acl_fix_2_sha256": "676bce8ea64c7c57bce8751ee7297a437027aaf88ca95fa06fe1514d40695978",
+      "audit8_sha256": "676bce8ea64c7c57bce8751ee7297a437027aaf88ca95fa06fe1514d40695978",
+      "acl_fix_2_bytes": 12890,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_creatium_connector.py"
+    },
+    {
+      "path": "tests/test_currency_rates.py",
+      "acl_fix_2_sha256": "59218f7f36e3266bc7a46fb22f8bec4cb648c2293a2fc15daf2e9a6674f79185",
+      "audit8_sha256": "59218f7f36e3266bc7a46fb22f8bec4cb648c2293a2fc15daf2e9a6674f79185",
+      "acl_fix_2_bytes": 4133,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_currency_rates.py"
+    },
+    {
+      "path": "tests/test_file_price_adapter.py",
+      "acl_fix_2_sha256": "dbb934c3da2fe4f16a23fefcdd0c03c6c800c2c52fb254e240ccca3b0fda357f",
+      "audit8_sha256": "dbb934c3da2fe4f16a23fefcdd0c03c6c800c2c52fb254e240ccca3b0fda357f",
+      "acl_fix_2_bytes": 6825,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_file_price_adapter.py"
+    },
+    {
+      "path": "tests/test_fx_foundation.py",
+      "acl_fix_2_sha256": "c0d4bc87849b3dc919c05bf6623b85132e1f73855ba2d3e3781c1dc56617ff1e",
+      "audit8_sha256": "c0d4bc87849b3dc919c05bf6623b85132e1f73855ba2d3e3781c1dc56617ff1e",
+      "acl_fix_2_bytes": 3034,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_fx_foundation.py"
+    },
+    {
+      "path": "tests/test_fx_foundation_boundaries.py",
+      "acl_fix_2_sha256": "1b123c7d91d25fb12f3ef367c43f31d88fb7f0b4c67baef196419ee8f88818d2",
+      "audit8_sha256": "1b123c7d91d25fb12f3ef367c43f31d88fb7f0b4c67baef196419ee8f88818d2",
+      "acl_fix_2_bytes": 11322,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_fx_foundation_boundaries.py"
+    },
+    {
+      "path": "tests/test_g1_dsn_guard.py",
+      "acl_fix_2_sha256": "7ec740376e7f00a9e5c49e4d8784a326e617e746e8b1132ad6cb7050c4bfbe6c",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 3489,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_g1_dsn_guard.py"
+    },
+    {
+      "path": "tests/test_g1_migration_service.py",
+      "acl_fix_2_sha256": "97a6421ab29f2df3da9135f7b1bc15c7d3c61a7162672312241dc93a3494bb04",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 9353,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_g1_migration_service.py"
+    },
+    {
+      "path": "tests/test_g1_security_contract.py",
+      "acl_fix_2_sha256": "9769951cf87ab911904264a48bc70151a480cb2b920ada6db2b1a84af5604cc6",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 6855,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_g1_security_contract.py"
+    },
+    {
+      "path": "tests/test_matching.py",
+      "acl_fix_2_sha256": "398dbad620ada0210eb6daeb54fd2ceb8d2098cc4d815a356325ebe729dfc815",
+      "audit8_sha256": "398dbad620ada0210eb6daeb54fd2ceb8d2098cc4d815a356325ebe729dfc815",
+      "acl_fix_2_bytes": 2154,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_matching.py"
+    },
+    {
+      "path": "tests/test_migration_gate.py",
+      "acl_fix_2_sha256": "c1de4803a085cd529cf787e5bcfe4bf62b95806af255df76103c2ea0dac7cb22",
+      "audit8_sha256": null,
+      "acl_fix_2_bytes": 2319,
+      "comparison": "added",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_migration_gate.py"
+    },
+    {
+      "path": "tests/test_normalizer.py",
+      "acl_fix_2_sha256": "f2c555a32e727864a71f85dcd7bca28e4f1e07138d4d2ca7e5c31e0a261115c0",
+      "audit8_sha256": "f2c555a32e727864a71f85dcd7bca28e4f1e07138d4d2ca7e5c31e0a261115c0",
+      "acl_fix_2_bytes": 4259,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_normalizer.py"
+    },
+    {
+      "path": "tests/test_price_sources.py",
+      "acl_fix_2_sha256": "4d49431c173dc3afe24408e2bb59ae7b026b8a79f72772ae72c3ac8a8856d45b",
+      "audit8_sha256": "4d49431c173dc3afe24408e2bb59ae7b026b8a79f72772ae72c3ac8a8856d45b",
+      "acl_fix_2_bytes": 9761,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_price_sources.py"
+    },
+    {
+      "path": "tests/test_pricing.py",
+      "acl_fix_2_sha256": "9945354553f58199589950249b33a2c48a794dbccddbd18278f72cc4c54de1cc",
+      "audit8_sha256": "9945354553f58199589950249b33a2c48a794dbccddbd18278f72cc4c54de1cc",
+      "acl_fix_2_bytes": 2265,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_pricing.py"
+    },
+    {
+      "path": "tests/test_production_audit6.py",
+      "acl_fix_2_sha256": "29946505e386540b771e8de0241c922379bbc2c3b7ed1ad6ea4de66c7766837b",
+      "audit8_sha256": "e5c62d5a386aa846024d17e63fd0e990b1089af229f65fdfebe6b6e962708a1d",
+      "acl_fix_2_bytes": 3741,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_production_audit6.py"
+    },
+    {
+      "path": "tests/test_public_property_security.py",
+      "acl_fix_2_sha256": "d052e7727d329c42272ebe14de5d62e2c0884693e2646cabf00ff17954fe7902",
+      "audit8_sha256": "d052e7727d329c42272ebe14de5d62e2c0884693e2646cabf00ff17954fe7902",
+      "acl_fix_2_bytes": 14779,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_public_property_security.py"
+    },
+    {
+      "path": "tests/test_risk_controls.py",
+      "acl_fix_2_sha256": "23d9ccb2046caef6414e5c853b98dc7db91c1035622edd7ff96c2f2345430144",
+      "audit8_sha256": "2eb869e0940743ddff5797c60c110358a1f09438f8372e1bd2c1baa7b75e1f3f",
+      "acl_fix_2_bytes": 4384,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_risk_controls.py"
+    },
+    {
+      "path": "tests/test_secret_contract.py",
+      "acl_fix_2_sha256": "297d5d73e851e89d843c67764090da68ddaa2d583190a0fcba4b1f854c138bd0",
+      "audit8_sha256": "297d5d73e851e89d843c67764090da68ddaa2d583190a0fcba4b1f854c138bd0",
+      "acl_fix_2_bytes": 1824,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_secret_contract.py"
+    },
+    {
+      "path": "tests/test_supplier_registry.py",
+      "acl_fix_2_sha256": "3974bb16fd54c0d3eb4e2466a8d847cd9c610b2dd89717fe49c11332a885a3fd",
+      "audit8_sha256": "3974bb16fd54c0d3eb4e2466a8d847cd9c610b2dd89717fe49c11332a885a3fd",
+      "acl_fix_2_bytes": 2698,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_supplier_registry.py"
+    },
+    {
+      "path": "tests/test_worker.py",
+      "acl_fix_2_sha256": "a2ba40325ff1677cd30cafeb11cda833dc0e03a5a5231b60c4d1a423016076fe",
+      "audit8_sha256": "a2ba40325ff1677cd30cafeb11cda833dc0e03a5a5231b60c4d1a423016076fe",
+      "acl_fix_2_bytes": 2083,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tests/test_worker.py"
+    },
+    {
+      "path": "tools_check_encoding.py",
+      "acl_fix_2_sha256": "7a21bdb42cb7b1c6f76e43884a713e12cc55acea3ae9575c2162204731d5939f",
+      "audit8_sha256": "7a21bdb42cb7b1c6f76e43884a713e12cc55acea3ae9575c2162204731d5939f",
+      "acl_fix_2_bytes": 3235,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/tools_check_encoding.py"
+    },
+    {
+      "path": "txt/API.txt",
+      "acl_fix_2_sha256": "9da3ef763327285cd3cb9f7274477442e044d3ea6902d8542e6af421f2db3cdc",
+      "audit8_sha256": "9da3ef763327285cd3cb9f7274477442e044d3ea6902d8542e6af421f2db3cdc",
+      "acl_fix_2_bytes": 10678,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/API.txt"
+    },
+    {
+      "path": "txt/ARCHITECTURE.txt",
+      "acl_fix_2_sha256": "5b6631403b24c4152d7b8fcae20c50cef4e9a03dbb7c37f849e0521574b552b1",
+      "audit8_sha256": "5b6631403b24c4152d7b8fcae20c50cef4e9a03dbb7c37f849e0521574b552b1",
+      "acl_fix_2_bytes": 13545,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/ARCHITECTURE.txt"
+    },
+    {
+      "path": "txt/ARCHITECTURE_DECISIONS.txt",
+      "acl_fix_2_sha256": "7fd2b6aa020f0ecc3616355742eab44b9dd96215168c245a51a1028e55a220c2",
+      "audit8_sha256": "7fd2b6aa020f0ecc3616355742eab44b9dd96215168c245a51a1028e55a220c2",
+      "acl_fix_2_bytes": 34826,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/ARCHITECTURE_DECISIONS.txt"
+    },
+    {
+      "path": "txt/BASELINE_VERSION.txt",
+      "acl_fix_2_sha256": "2064f18e70f1201ceadb8f52c46938efc6c90651e983fb5d617898881b40daa8",
+      "audit8_sha256": "2064f18e70f1201ceadb8f52c46938efc6c90651e983fb5d617898881b40daa8",
+      "acl_fix_2_bytes": 4,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/BASELINE_VERSION.txt"
+    },
+    {
+      "path": "txt/CHANGELOG.txt",
+      "acl_fix_2_sha256": "d2a14c0211a2830ff2f9120bde652c7126fc123f1bb61f6a52cefac9e0dac24b",
+      "audit8_sha256": "d2a14c0211a2830ff2f9120bde652c7126fc123f1bb61f6a52cefac9e0dac24b",
+      "acl_fix_2_bytes": 25882,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/CHANGELOG.txt"
+    },
+    {
+      "path": "txt/CREATIUM.txt",
+      "acl_fix_2_sha256": "6d9d4f3ea5d9bfe1c413f960720bd74790acfd96f7a5a419095e25b6570176aa",
+      "audit8_sha256": "6d9d4f3ea5d9bfe1c413f960720bd74790acfd96f7a5a419095e25b6570176aa",
+      "acl_fix_2_bytes": 18021,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/CREATIUM.txt"
+    },
+    {
+      "path": "txt/CURRENT_STATE.txt",
+      "acl_fix_2_sha256": "28d8290d70e5cb17c17e91010a2878e63f06047904a92f9faa2baf8ed14bbc40",
+      "audit8_sha256": "28d8290d70e5cb17c17e91010a2878e63f06047904a92f9faa2baf8ed14bbc40",
+      "acl_fix_2_bytes": 9243,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/CURRENT_STATE.txt"
+    },
+    {
+      "path": "txt/DATABASE_SCHEMA.txt",
+      "acl_fix_2_sha256": "b054ee56e435ab45f08d84866409ef0557c8fa0d6b0bab94df362019a2484573",
+      "audit8_sha256": "b054ee56e435ab45f08d84866409ef0557c8fa0d6b0bab94df362019a2484573",
+      "acl_fix_2_bytes": 15947,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/DATABASE_SCHEMA.txt"
+    },
+    {
+      "path": "txt/DEV_PLAN_0.6.4.txt",
+      "acl_fix_2_sha256": "890dc7c72151306a70254f78957215118f839dac1e983c8eae1aab0f2aeb5eba",
+      "audit8_sha256": "890dc7c72151306a70254f78957215118f839dac1e983c8eae1aab0f2aeb5eba",
+      "acl_fix_2_bytes": 7704,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/DEV_PLAN_0.6.4.txt"
+    },
+    {
+      "path": "txt/DEV_PLAN_0.7.0.txt",
+      "acl_fix_2_sha256": "5db99af7bd9fd533eba9456edf2bc73694964a389ae19882bd9d6ed3ce7cb086",
+      "audit8_sha256": "5db99af7bd9fd533eba9456edf2bc73694964a389ae19882bd9d6ed3ce7cb086",
+      "acl_fix_2_bytes": 5695,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/DEV_PLAN_0.7.0.txt"
+    },
+    {
+      "path": "txt/DEV_PLAN_0.7.1.txt",
+      "acl_fix_2_sha256": "7c00f8073e5ffa8ba59ef48f8dfb758592722a52f00c4a497b5df22f51bd6a85",
+      "audit8_sha256": "7c00f8073e5ffa8ba59ef48f8dfb758592722a52f00c4a497b5df22f51bd6a85",
+      "acl_fix_2_bytes": 7764,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/DEV_PLAN_0.7.1.txt"
+    },
+    {
+      "path": "txt/ENCODING_STANDARD.txt",
+      "acl_fix_2_sha256": "ad3c5e6cca3374051930574f33647c463f10a12774c13cd4ec4692ad2468de3b",
+      "audit8_sha256": "ad3c5e6cca3374051930574f33647c463f10a12774c13cd4ec4692ad2468de3b",
+      "acl_fix_2_bytes": 11427,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/ENCODING_STANDARD.txt"
+    },
+    {
+      "path": "txt/GIT_WORKFLOW.txt",
+      "acl_fix_2_sha256": "a3537c04239f39671db20a23882650d3b37977764aa9532f883e25fc2fadf57f",
+      "audit8_sha256": "a3537c04239f39671db20a23882650d3b37977764aa9532f883e25fc2fadf57f",
+      "acl_fix_2_bytes": 6101,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/GIT_WORKFLOW.txt"
+    },
+    {
+      "path": "txt/ITPROVISION_MASTER.txt",
+      "acl_fix_2_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "audit8_sha256": "a83c06fe6a7dcf480db9599f2a916d42dc646934d66a2293a9b8eb8c8a40d6a6",
+      "acl_fix_2_bytes": 15425,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/ITPROVISION_MASTER.txt"
+    },
+    {
+      "path": "txt/MIGRATIONS_HISTORY.txt",
+      "acl_fix_2_sha256": "63d43d37376e4089b722d2f83562f46e6d74c45b52453b691854d5cb6e45c231",
+      "audit8_sha256": "63d43d37376e4089b722d2f83562f46e6d74c45b52453b691854d5cb6e45c231",
+      "acl_fix_2_bytes": 4453,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/MIGRATIONS_HISTORY.txt"
+    },
+    {
+      "path": "txt/MODULE_READINESS.txt",
+      "acl_fix_2_sha256": "851232ae457d7e6540ca07c2ec36544259b0096accf19f0d9bf817f4b8530076",
+      "audit8_sha256": "851232ae457d7e6540ca07c2ec36544259b0096accf19f0d9bf817f4b8530076",
+      "acl_fix_2_bytes": 4697,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/MODULE_READINESS.txt"
+    },
+    {
+      "path": "txt/NEXT_CHAT_INSTRUCTIONS.txt",
+      "acl_fix_2_sha256": "2defc73b0845703f27f3597b2fee0c0c04e24a13d311f464795f667c4e21ceb0",
+      "audit8_sha256": "2defc73b0845703f27f3597b2fee0c0c04e24a13d311f464795f667c4e21ceb0",
+      "acl_fix_2_bytes": 3958,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/NEXT_CHAT_INSTRUCTIONS.txt"
+    },
+    {
+      "path": "txt/NORMALIZER.txt",
+      "acl_fix_2_sha256": "03321083de6d4da2660cdaa8a238c37b86a489eb525432d2e3718d6e58e28922",
+      "audit8_sha256": "03321083de6d4da2660cdaa8a238c37b86a489eb525432d2e3718d6e58e28922",
+      "acl_fix_2_bytes": 4357,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/NORMALIZER.txt"
+    },
+    {
+      "path": "txt/PROJECT_REQUIREMENTS.txt",
+      "acl_fix_2_sha256": "2b683200d2376668a7c50386d9098f49ed8456fa45f3c9049be13f815f118a91",
+      "audit8_sha256": "2b683200d2376668a7c50386d9098f49ed8456fa45f3c9049be13f815f118a91",
+      "acl_fix_2_bytes": 15709,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/PROJECT_REQUIREMENTS.txt"
+    },
+    {
+      "path": "txt/PUBLISHER.txt",
+      "acl_fix_2_sha256": "86d7028385c5711b13e1df91f85faf1d503e6c793263959a7f0680284e2c6cb3",
+      "audit8_sha256": "86d7028385c5711b13e1df91f85faf1d503e6c793263959a7f0680284e2c6cb3",
+      "acl_fix_2_bytes": 8027,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/PUBLISHER.txt"
+    },
+    {
+      "path": "txt/RECONCILIATION_1.0_vs_0.6.3.3.txt",
+      "acl_fix_2_sha256": "f60d65ff0cf46f2ae9b1144caa95f4fe5cbec4ad70d591cd7ba748bc7b2ba001",
+      "audit8_sha256": "f60d65ff0cf46f2ae9b1144caa95f4fe5cbec4ad70d591cd7ba748bc7b2ba001",
+      "acl_fix_2_bytes": 9594,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RECONCILIATION_1.0_vs_0.6.3.3.txt"
+    },
+    {
+      "path": "txt/RECONCILIATION_2.7.txt",
+      "acl_fix_2_sha256": "51259cb934fec88525244e84c1633750401fc35498f8fd4e5901510d939f7690",
+      "audit8_sha256": "51259cb934fec88525244e84c1633750401fc35498f8fd4e5901510d939f7690",
+      "acl_fix_2_bytes": 6138,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RECONCILIATION_2.7.txt"
+    },
+    {
+      "path": "txt/RECONCILIATION_2.8.txt",
+      "acl_fix_2_sha256": "4412162a000712b78d2288d5cfee02591d38ba63c83a128947c2a7ebfb867f18",
+      "audit8_sha256": "4412162a000712b78d2288d5cfee02591d38ba63c83a128947c2a7ebfb867f18",
+      "acl_fix_2_bytes": 4344,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RECONCILIATION_2.8.txt"
+    },
+    {
+      "path": "txt/RECONCILIATION_2.9.txt",
+      "acl_fix_2_sha256": "8d8531e0daec4cba5041b1dbaf4e7fc397fe074334dbbfc2fc5ceb90a4e8a0f5",
+      "audit8_sha256": "8d8531e0daec4cba5041b1dbaf4e7fc397fe074334dbbfc2fc5ceb90a4e8a0f5",
+      "acl_fix_2_bytes": 3889,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RECONCILIATION_2.9.txt"
+    },
+    {
+      "path": "txt/RELEASE_STATUS.txt",
+      "acl_fix_2_sha256": "9a11f331c8a726978193a9c64d143c0c7c7cd27165d7b5d9ff0ee001eb4d6d23",
+      "audit8_sha256": "9a11f331c8a726978193a9c64d143c0c7c7cd27165d7b5d9ff0ee001eb4d6d23",
+      "acl_fix_2_bytes": 4577,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RELEASE_STATUS.txt"
+    },
+    {
+      "path": "txt/RISK_REGISTER.txt",
+      "acl_fix_2_sha256": "656c0161d476e3b032943fd1c133c6a2ec6c7d0c204ec7b22fd61365aa1dfd38",
+      "audit8_sha256": "656c0161d476e3b032943fd1c133c6a2ec6c7d0c204ec7b22fd61365aa1dfd38",
+      "acl_fix_2_bytes": 14155,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/RISK_REGISTER.txt"
+    },
+    {
+      "path": "txt/ROADMAP.txt",
+      "acl_fix_2_sha256": "ba873f147e964054ccc16aa01e76fbd5dce4d6e1cc88caed3b682123889df7db",
+      "audit8_sha256": "ba873f147e964054ccc16aa01e76fbd5dce4d6e1cc88caed3b682123889df7db",
+      "acl_fix_2_bytes": 5096,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/ROADMAP.txt"
+    },
+    {
+      "path": "txt/SECRETS_STANDARD.txt",
+      "acl_fix_2_sha256": "4f900f2bf1dc07c3fc7e85d1c464a04a1cb14711be1909db88e2617faffedbd0",
+      "audit8_sha256": "4f900f2bf1dc07c3fc7e85d1c464a04a1cb14711be1909db88e2617faffedbd0",
+      "acl_fix_2_bytes": 5018,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/SECRETS_STANDARD.txt"
+    },
+    {
+      "path": "txt/SUPPLIER_ADAPTERS.txt",
+      "acl_fix_2_sha256": "fe8d8da5a1144ff3662f3cef224470bc43ad6ae9cb3031a1caa27a862e19abbe",
+      "audit8_sha256": "fe8d8da5a1144ff3662f3cef224470bc43ad6ae9cb3031a1caa27a862e19abbe",
+      "acl_fix_2_bytes": 4448,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/SUPPLIER_ADAPTERS.txt"
+    },
+    {
+      "path": "txt/TEST_REPORT.txt",
+      "acl_fix_2_sha256": "7b73239b63343599b11751f2459e0b570ead809e60a3a1e132d359daacb1e19b",
+      "audit8_sha256": "7b73239b63343599b11751f2459e0b570ead809e60a3a1e132d359daacb1e19b",
+      "acl_fix_2_bytes": 6419,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/TEST_REPORT.txt"
+    },
+    {
+      "path": "txt/TEST_REPORT_HISTORY_2.6.txt",
+      "acl_fix_2_sha256": "7be8b072163de1e900255df25375ad51125546738156c546c3b81e813f5304d2",
+      "audit8_sha256": "7be8b072163de1e900255df25375ad51125546738156c546c3b81e813f5304d2",
+      "acl_fix_2_bytes": 35679,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/txt/TEST_REPORT_HISTORY_2.6.txt"
+    },
+    {
+      "path": "worker.py",
+      "acl_fix_2_sha256": "47dba9ded1d8c45587f44ead0a717974fc0092c177d67db7e0174d35096d9d63",
+      "audit8_sha256": "ec4bb1ca2864d98efb45f3d6b59b667fef54ee6dc98adb1d22b1a9f10b849e5b",
+      "acl_fix_2_bytes": 19683,
+      "comparison": "modified",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/worker.py"
+    },
+    {
+      "path": "xlsx_reader.py",
+      "acl_fix_2_sha256": "f792d1d445c1a4c7d6c05b308b5af3f2de59066a49baf295c36cc7c7039eb6a5",
+      "audit8_sha256": "f792d1d445c1a4c7d6c05b308b5af3f2de59066a49baf295c36cc7c7039eb6a5",
+      "acl_fix_2_bytes": 3515,
+      "comparison": "same",
+      "archive_member": "Backend/ACL_FIX_2/ITProvision_0.7.1-dev/xlsx_reader.py"
+    }
+  ]
+}

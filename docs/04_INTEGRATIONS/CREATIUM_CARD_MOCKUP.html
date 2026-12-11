@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карточка товара в Creatium — проект 0.7.1 (ADR-021)</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --ink:#1b1f27; --muted:#6b7280; --line:#e3e6ec;
+  --accent:#0b6cf3; --accent-soft:#e8f1ff; --ok:#0f9d58; --ok-soft:#e6f6ed;
+  --warn:#b26a00; --warn-soft:#fff4e2; --code-bg:#11151d; --code-ink:#dfe6f3;
+  --radius:14px; --shadow:0 1px 2px rgba(16,24,40,.06),0 12px 32px rgba(16,24,40,.07);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
+header.top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:22px}
+h1{font-size:25px;line-height:1.25;margin:0 0 6px}
+.lead{margin:0;color:var(--muted);max-width:70ch}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12.5px;color:var(--muted)}
+.pill b{color:var(--ink)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;margin-bottom:20px}
+h2{font-size:19px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+h3{font-size:15px;margin:20px 0 10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:16px;overflow:auto;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0}
+pre .s{color:#7ee3a2}.k{color:#8ab4ff}.n{color:#f5c97b}.c{color:#8a93a6}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+td code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);background:#fafbfc}
+.tag.t-str{color:#1f6feb;border-color:#cfe0ff;background:#f1f6ff}
+.tag.t-num{color:#0f9d58;border-color:#c9ebd8;background:#f1fbf5}
+.tag.t-img{color:#8250df;border-color:#e0d0ff;background:#f8f3ff}
+.tag.t-md{color:#b26a00;border-color:#f3ddb6;background:#fff8ec}
+/* wireframe */
+.wire{border:1px dashed #b9c0cc;border-radius:12px;background:#fbfcfe;padding:14px}
+.wire .node{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;position:relative}
+.wire .node:last-child{margin-bottom:0}
+.wire .node .t{font-size:13px;font-weight:600}
+.wire .node .d{font-size:12px;color:var(--muted);margin-top:2px}
+.wire .cond{border-left:3px solid var(--warn);background:var(--warn-soft);border-radius:0 10px 10px 0;padding:8px 12px;font-size:12.5px;margin:8px 0}
+/* storefront mock */
+.store{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.store-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:#fbfcfe;font-size:13px}
+.store-bar .logo{font-weight:700;letter-spacing:.02em}
+.crumbs{font-size:12.5px;color:var(--muted);padding:12px 18px;border-bottom:1px solid var(--line)}
+.product{display:grid;grid-template-columns:1.05fr 1fr;gap:26px;padding:20px}
+@media(max-width:760px){.product{grid-template-columns:1fr}}
+.ph{aspect-ratio:4/3;border:1px dashed #c6ccd8;border-radius:12px;background:linear-gradient(135deg,#f3f5f9,#e9edf4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:12.5px;text-align:center;padding:14px}
+.ph svg{opacity:.5}
+.pname{font-size:21px;font-weight:650;margin:0 0 8px;line-height:1.3}
+.pmeta{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.stock{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px}
+.stock.yes{color:var(--ok);background:var(--ok-soft)}
+.stock.order{color:var(--warn);background:var(--warn-soft)}
+.price{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:2px 0 4px}
+.price .now{font-size:29px;font-weight:700;letter-spacing:-.01em}
+.price .rrc{font-size:14px;color:var(--muted);text-decoration:line-through}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:13px 22px;font-size:15px;font-weight:600;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.btn.disabled{background:#e9ecf2;color:#98a0ad;cursor:not-allowed}
+.buybox{border:1px solid var(--line);border-radius:12px;padding:16px;background:#fbfcfe;margin-top:14px}
+.buyrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.qty span{padding:10px 12px;font-size:14px;border-right:1px solid var(--line)}
+.qty span:last-child{border-right:0}
+.specs{margin-top:20px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.specs .hd{padding:12px 16px;background:#fbfcfe;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+.specs table td:first-child{width:34%;color:var(--muted)}
+.badge{font-size:11.5px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.hidden-note{margin-top:12px;font-size:12.5px;color:var(--muted)}
+/* catalog */
+.filters{display:flex;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--line);background:#fbfcfe;font-size:13px}
+.fchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:12.5px;color:var(--muted)}
+.fchip.on{background:var(--accent-soft);border-color:#bcd8ff;color:var(--accent);font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:18px}
+@media(max-width:900px){.cards{grid-template-columns:1fr}}
+.pcard{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.pcard .ph{border-radius:0;border:0;border-bottom:1px solid var(--line);aspect-ratio:16/10}
+.pcard .body{padding:14px;display:flex;flex-direction:column;gap:8px;flex:1}
+.pcard .t{font-size:14px;font-weight:600;line-height:1.35}
+.pcard .p{font-size:17px;font-weight:700;margin-top:auto}
+.pcard .foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.pcard .btn{padding:9px 14px;font-size:13px}
+.pcard .btn.disabled{background:#eef1f5;color:#98a0ad}
+ul.rules{margin:0;padding-left:20px}
+ul.rules li{margin-bottom:7px;font-size:14px}
+ul.rules b{font-weight:650}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:12px 16px;font-size:13.5px}
+.foot-note{color:var(--muted);font-size:12.5px;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div>
+    <h1>Карточка товара в Creatium — проект 0.7.1</h1>
+    <p class="lead">Макет собран по документации Creatium и по фактическому контракту коннектора из ADR-021. Данные — реальные строки из прайс-файлов поставщиков: 3Logic, SoftTroni, файл складских серверов.</p>
+  </div>
+  <div class="pills">
+    <span class="pill">ADR-021 · <b>read-only коннектор</b></span>
+    <span class="pill">Creatium: <b>таблица + шаблонная страница</b></span>
+    <span class="pill">Источник истины: <b>БД ITProvision</b></span>
+  </div>
+</header>
+
+<section>
+  <h2>Откуда берётся товар</h2>
+  <p class="sub">Платформа сама опрашивает наш эндпоинт: POST application/json с телом properties, sort, limit, skip — в ответ columns, rows, totalCount. Значения ниже взяты из реального прайса 3Logic, строка артикула 213253.</p>
+  <div class="grid2">
+    <div>
+      <h3>Ответ коннектора</h3>
+<pre><span class="c">// POST /creatium/connector/products</span>
+{
+  <span class="k">"columns"</span>: [
+    {<span class="k">"id"</span>: <span class="s">"sku"</span>,        <span class="k">"name"</span>: <span class="s">"Артикул"</span>,       <span class="k">"type"</span>: <span class="s">"string"</span>},
+    {<span class="k">"id"</span>: <span class="s">"title"</span>,      <span class="k">"name"</span>: <span class="s">"Наименование"</span>,  <span class="k">"type"</span>: <span class="s">"string"</span>},
+    {<span class="k">"id"</span>: <span class="s">"brand"</span>,      <span class="k">"name"</span>: <span class="s">"Бренд"</span>,          <span class="k">"type"</span>: <span class="s">"string"</span>},
+    {<span class="k">"id"</span>: <span class="s">"price"</span>,      <span class="k">"name"</span>: <span class="s">"Цена, ₽"</span>,       <span class="k">"type"</span>: <span class="s">"number"</span>},
+    {<span class="k">"id"</span>: <span class="s">"qty"</span>,        <span class="k">"name"</span>: <span class="s">"Остаток"</span>,       <span class="k">"type"</span>: <span class="s">"number"</span>},
+    {<span class="k">"id"</span>: <span class="s">"in_stock"</span>,   <span class="k">"name"</span>: <span class="s">"В наличии"</span>,     <span class="k">"type"</span>: <span class="s">"string"</span>},
+    {<span class="k">"id"</span>: <span class="s">"warranty"</span>,   <span class="k">"name"</span>: <span class="s">"Гарантия, мес"</span>, <span class="k">"type"</span>: <span class="s">"number"</span>},
+    {<span class="k">"id"</span>: <span class="s">"image"</span>,      <span class="k">"name"</span>: <span class="s">"Изображение"</span>,    <span class="k">"type"</span>: <span class="s">"image"</span>},
+    {<span class="k">"id"</span>: <span class="s">"specs"</span>,      <span class="k">"name"</span>: <span class="s">"Характеристики"</span>,<span class="k">"type"</span>: <span class="s">"markdown"</span>}
+  ],
+  <span class="k">"rows"</span>: [
+    {
+      <span class="k">"sku"</span>: <span class="s">"213253"</span>,
+      <span class="k">"title"</span>: <span class="s">"QLogic 16Gb Enhanced Gen5 FC Dual-port HBA"</span>,
+      <span class="k">"brand"</span>: <span class="s">"Lenovo"</span>,
+      <span class="k">"price"</span>: <span class="n">80737.48</span>,
+      <span class="k">"qty"</span>: <span class="n">3</span>,
+      <span class="k">"in_stock"</span>: <span class="s">"В наличии"</span>,
+      <span class="k">"warranty"</span>: <span class="n">36</span>,
+      <span class="k">"image"</span>: {<span class="k">"file"</span>: <span class="s">"https://img.itprovision.ru/sku/213253.jpg"</span>, <span class="k">"size"</span>: [<span class="n">1200</span>, <span class="n">900</span>]},
+      <span class="k">"specs"</span>: <span class="s">"Partnumber: 01CV760\nТип: HBA-адаптер\nСкорость: 16 Gb/s\nПортов: 2\nГарантия: 36 мес"</span>
+    }
+  ],
+  <span class="k">"totalCount"</span>: <span class="n">10567</span>
+}</pre>
+    </div>
+    <div>
+      <h3>Соответствие полей платформе</h3>
+      <table>
+        <thead><tr><th>Колонка</th><th>Тип Creatium</th><th>Где выводится</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">sku</td><td><span class="tag t-str">string</span></td><td>Артикул. Первая колонка — идентификатор строки</td></tr>
+          <tr><td class="mono">title</td><td><span class="tag t-str">string</span></td><td>Заголовок карточки</td></tr>
+          <tr><td class="mono">brand</td><td><span class="tag t-str">string</span></td><td>Бейдж бренда, фильтр в каталоге</td></tr>
+          <tr><td class="mono">price</td><td><span class="tag t-num">number</span></td><td>Цена. Не более двух знаков после запятой</td></tr>
+          <tr><td class="mono">qty</td><td><span class="tag t-num">number</span></td><td>Количество и остаток по складам</td></tr>
+          <tr><td class="mono">in_stock</td><td><span class="tag t-str">string</span></td><td>Метка наличия, условие видимости</td></tr>
+          <tr><td class="mono">warranty</td><td><span class="tag t-num">number</span></td><td>Гарантия, характеристика</td></tr>
+          <tr><td class="mono">image</td><td><span class="tag t-img">image</span></td><td>Прямая ссылка на наше хранилище</td></tr>
+          <tr><td class="mono">specs</td><td><span class="tag t-md">markdown</span></td><td>Блок «Характеристики»</td></tr>
+          <tr><td class="mono">supplier_sku</td><td><span class="tag t-str">string</span></td><td>Скрытое поле: артикул поставщика покупателю не показываем</td></tr>
+        </tbody>
+      </table>
+      <div class="callout" style="margin-top:14px">Четыре типа полей — весь доступный словарь платформы. Меньше четырёх столбцов в таблице нельзя, больше — не нужно: описание собирается в markdown, изображение приходит ссылкой.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Шаблонная страница в редакторе</h2>
+  <p class="sub">Одна страница-шаблон на весь каталог: адрес /product?id={sku}, поля строки подставляются переменными. Отдельная страница на каждый товар не создаётся — платформа генерирует их от таблицы.</p>
+  <div class="grid2">
+    <div class="wire">
+      <div class="node"><div class="t">Шаблонная страница — «Карточка товара»</div><div class="d">Параметр адресной строки: id · привязка полей: sku</div></div>
+      <div class="node"><div class="t">Ноль-блок: галерея</div><div class="d">Переменная image (тип image) → формула вывода изображения</div></div>
+      <div class="node"><div class="t">Заголовок + артикул</div><div class="d">Переменные title, sku · рядом бейдж brand</div></div>
+      <div class="node"><div class="t">Цена</div><div class="d">Переменная price (number) · в корзину уходит строка «80 737,48 руб.»</div></div>
+      <div class="node"><div class="t">Наличие</div><div class="d">Переменная in_stock + qty · фильтр по колонке наличия</div></div>
+      <div class="cond"><b>Условие видимости:</b> если qty &gt; 0 — активна кнопка «Добавить в корзину», иначе вместо неё блок «Под заказ». Нулевой цены нет ни в одном случае.</div>
+      <div class="node"><div class="t">Кнопка «Добавить в корзину»</div><div class="d">Действие карточки товара · передаёт title, price, image</div></div>
+      <div class="node"><div class="t">Блок «Характеристики»</div><div class="d">Переменная specs (markdown) · для серверов — таблица ТТХ</div></div>
+      <div class="node"><div class="t">Скрытые поля таблицы</div><div class="d">supplier_sku, склады, РРЦ в EUR — в шаблон не выведены</div></div>
+    </div>
+    <div>
+      <h3>Каталог: секция с блоками</h3>
+      <p style="font-size:14px;color:var(--muted);margin-top:0">Отдельная страница раздела, подключённая к той же таблице. Количество записей на странице задаётся, фильтры строятся по колонкам, поиск — по совпадению с адресной строкой.</p>
+      <table>
+        <thead><tr><th>Элемент каталога</th><th>Источник</th></tr></thead>
+        <tbody>
+          <tr><td>Плитка товара</td><td class="mono">image, title, price, in_stock</td></tr>
+          <tr><td>Фильтр «Бренд»</td><td class="mono">brand</td></tr>
+          <tr><td>Фильтр «Наличие»</td><td class="mono">in_stock</td></tr>
+          <tr><td>Фильтр «Цена»</td><td class="mono">price</td></tr>
+          <tr><td>Сортировка</td><td>sort из запроса платформы</td></tr>
+          <tr><td>Пагинация</td><td>limit и skip → OFFSET</td></tr>
+        </tbody>
+      </table>
+      <h3>Корзина</h3>
+      <p style="font-size:14px;color:var(--muted);margin-top:0">Цена уходит в корзину строкой с валютой в конце. Количество ограничивается остатком в корзине — поле quantity. Резерв платформы не знает, поэтому лимит остатка держим мы.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Вид покупателя</h2>
+  <p class="sub">Товар в наличии: Lenovo QLogic 16Gb Enhanced Gen5 FC Dual-port HBA, артикул 213253, 80 737,48 ₽.</p>
+  <div class="store">
+    <div class="store-bar"><span class="logo">ITProvision</span><span>Серверы и сетевое оборудование · 10 567 позиций · прайс от 20.08.2026</span><span>Корзина · 0</span></div>
+    <div class="crumbs">Главная / Комплектующие для серверов / FC HBA адаптеры / HBA-адаптер</div>
+    <div class="product">
+      <div>
+        <div class="ph">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#7b8494" stroke-width="1.4"><rect x="3" y="4" width="18" height="13" rx="2"/><circle cx="8.5" cy="10.5" r="1.6"/><path d="M4 16l4.5-4 3.5 3 3-2.5L20 17"/></svg>
+          Изображение товара<br>прямая ссылка на наше хранилище
+        </div>
+        <div class="hidden-note">Картинка подтягивается по прямой ссылке; чтобы обновить фото по тому же адресу, добавляем версионный хвост ?1.</div>
+      </div>
+      <div>
+        <h3 class="pname">QLogic 16Gb Enhanced Gen5 FC Dual-port HBA</h3>
+        <div class="pmeta">
+          <span class="badge">Lenovo</span>
+          <span>Артикул: <b>213253</b></span>
+          <span>Partnumber: <b>01CV760</b></span>
+          <span>Гарантия: <b>36 мес</b></span>
+        </div>
+        <div class="price"><span class="now">80 737,48 ₽</span><span class="rrc">83 948,41 ₽</span></div>
+        <div class="pmeta" style="margin:2px 0 10px">РРЦ по прайсу 3Logic, курс на дату прайса 85,1293. Цена в рублях, курс фиксируется при разборе файла.</div>
+        <span class="stock yes">● В наличии — 3 шт.</span>
+        <div class="buybox">
+          <div class="buyrow">
+            <div class="qty"><span>−</span><span>1</span><span>+</span></div>
+            <button class="btn">Добавить в корзину</button>
+            <span style="font-size:12.5px;color:var(--muted)">Корзина: общая для сайта, цена в позиции — строкой с валютой</span>
+          </div>
+          <div class="hidden-note">Отгрузка со склада Новосибирск, доставка по России. Остаток обновляется при очередном опросе платформой.</div>
+        </div>
+      </div>
+    </div>
+    <div class="specs">
+      <div class="hd">Характеристики</div>
+      <table>
+        <tbody>
+          <tr><td>Тип</td><td>HBA-адаптер</td></tr>
+          <tr><td>Partnumber</td><td>01CV760</td></tr>
+          <tr><td>Скорость</td><td>16 Gb/s</td></tr>
+          <tr><td>Портов</td><td>2</td></tr>
+          <tr><td>Бренд</td><td>Lenovo</td></tr>
+          <tr><td>Гарантия</td><td>36 мес</td></tr>
+          <tr><td>Наличие</td><td>В наличии, 3 шт.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Тот же товар без остатка: HPE SN1610Q 32Gb 2-port HBA, 80 911,14 ₽</h3>
+  <div class="store">
+    <div class="store-bar"><span class="logo">ITProvision</span><span>Каталог</span><span>Корзина · 0</span></div>
+    <div class="crumbs">Главная / Комплектующие для серверов / FC HBA адаптеры</div>
+    <div class="product">
+      <div>
+        <div class="ph" style="background:linear-gradient(135deg,#f5f2ee,#ece7e0)">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#7b8494" stroke-width="1.4"><rect x="3" y="4" width="18" height="13" rx="2"/><circle cx="8.5" cy="10.5" r="1.6"/><path d="M4 16l4.5-4 3.5 3 3-2.5L20 17"/></svg>
+          Изображение товара
+        </div>
+      </div>
+      <div>
+        <h3 class="pname">R2E09A SN1610Q 32Gb 2-port Fibre Channel HBA</h3>
+        <div class="pmeta">
+          <span class="badge">HPE</span>
+          <span>Артикул: <b>130912</b></span>
+          <span>Partnumber: <b>R2E09A</b></span>
+          <span>Гарантия: <b>36 мес</b></span>
+        </div>
+        <div class="price"><span class="now">80 911,14 ₽</span></div>
+        <span class="stock order">◐ Под заказ — срок уточняется</span>
+        <div class="buybox">
+          <div class="buyrow">
+            <button class="btn disabled">Нет в наличии</button>
+            <button class="btn ghost">Запросить поставку</button>
+          </div>
+          <div class="hidden-note">Товар в резерве поставщика: цена известна, срок не зафиксирован. В каталоге такая позиция остаётся видимой, но без кнопки покупки.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Витрина каталога</h2>
+  <p class="sub">Три позиции из реальных прайсов: адаптер Lenovo (3Logic), коммутатор H3C (файл наличия), сервер MSI (файл склад + транзит). Цены и наличие — как приедет из коннектора.</p>
+  <div class="store">
+    <div class="store-bar"><span class="logo">ITProvision</span><span>Каталог · серверы и сетевое оборудование</span><span>Корзина · 0</span></div>
+    <div class="filters">
+      <span class="fchip on">Все</span>
+      <span class="fchip">Lenovo</span>
+      <span class="fchip">HPE</span>
+      <span class="fchip">H3C</span>
+      <span class="fchip">В наличии</span>
+      <span class="fchip">Цена до 100 000 ₽</span>
+      <span class="fchip">Сортировка: цена ↑</span>
+    </div>
+    <div class="cards">
+      <div class="pcard">
+        <div class="ph" style="aspect-ratio:16/10">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#7b8494" stroke-width="1.4"><rect x="3" y="4" width="18" height="13" rx="2"/><circle cx="8.5" cy="10.5" r="1.6"/><path d="M4 16l4.5-4 3.5 3 3-2.5L20 17"/></svg>
+        </div>
+        <div class="body">
+          <span class="stock yes" style="align-self:flex-start">● В наличии</span>
+          <div class="t">QLogic 16Gb Enhanced Gen5 FC Dual-port HBA</div>
+          <div style="font-size:12.5px;color:var(--muted)">Lenovo · арт. 213253</div>
+          <div class="p">80 737,48 ₽</div>
+          <div class="foot"><button class="btn">В корзину</button><span style="font-size:12px;color:var(--muted)">3 шт.</span></div>
+        </div>
+      </div>
+      <div class="pcard">
+        <div class="ph" style="aspect-ratio:16/10;background:linear-gradient(135deg,#f3f6f5,#e8efee)">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#7b8494" stroke-width="1.4"><rect x="3" y="6" width="18" height="6" rx="1.5"/><path d="M7 15v3M12 15v3M17 15v3"/></svg>
+        </div>
+        <div class="body">
+          <span class="stock yes" style="align-self:flex-start">● В наличии</span>
+          <div class="t">H3C S9850-32H L3 Ethernet Switch</div>
+          <div style="font-size:12.5px;color:var(--muted)">H3C · арт. 0235A3K5</div>
+          <div class="p">по запросу</div>
+          <div class="foot"><button class="btn">В корзину</button><span style="font-size:12px;color:var(--muted)">30 шт.</span></div>
+        </div>
+      </div>
+      <div class="pcard">
+        <div class="ph" style="aspect-ratio:16/10;background:linear-gradient(135deg,#f4f4f7,#e9e9ef)">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#7b8494" stroke-width="1.4"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 12h.01M10 12h.01M14 12h.01"/></svg>
+        </div>
+        <div class="body">
+          <span class="stock order" style="align-self:flex-start">◐ Под заказ</span>
+          <div class="t">MSI CG290-S3063, 2U, 1× Xeon 6500/6700, 16×DDR5</div>
+          <div style="font-size:12.5px;color:var(--muted)">MSI · 2U · 4×2400W</div>
+          <div class="p">по запросу</div>
+          <div class="foot"><button class="btn disabled">Под заказ</button><span style="font-size:12px;color:var(--muted)">склад / транзит</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot-note">Позиции «по запросу» — те, у кого в прайсе нет цены (H3C-файл и файл складских серверов содержат только наличие и ТТХ). Такие товары попадают в витрину с пометкой «Под заказ» и без цены, а не с нулевой ценой.</div>
+</section>
+
+<section>
+  <h2>Правила витрины</h2>
+  <ul class="rules">
+    <li><b>Цена — число с двумя знаками.</b> Платформа не принимает 10.999 и пересчитывает итог корзины, поэтому округляем перед выдачей, а не в корзине.</li>
+    <li><b>Отсутствие товара не превращается в нулевую цену.</b> Нет остатка — блок «Под заказ» и скрытая кнопка покупки; цена при этом известна и показывается.</li>
+    <li><b>Внутренние поля скрыты.</b> Артикул поставщика, склады, РРЦ в валюте, ссылки на прайс живут в таблице, но в шаблон не выведены — в каталоге их не видно.</li>
+    <li><b>Изображение — прямая ссылка на наше хранилище.</b> Обновление фотографии — версионный хвост в адресе, иначе платформа считает картинку прежней.</li>
+    <li><b>Актуальность цены.</b> Данные обновляются при очередном опросе платформой; принудительный повторный импорт запускается из сценария, если цена срочная.</li>
+    <li><b>Остаток ограничивает корзину.</b> Платформа не знает про резерв поставщика, поэтому лимит количества в корзине держим мы по своей колонке остатка.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Что осталось решить перед внедрением</h2>
+  <ul class="rules">
+    <li><b>Правило отбора в витрину.</b> Показывать весь каталог (10 567 позиций, из них в наличии единицы) или только то, что в наличии: это влияет и на полезность сайта, и на платные строки базы данных.</li>
+    <li><b>Цена по запросу.</b> Формат для позиций без цены в прайсе — либо всегда считать цену на импорте, либо оставить как есть и показывать «по запросу».</li>
+    <li><b>Тарификация и интервал опроса (R17).</b> Проверяются в личном кабинете: если API-импорт тарифицируется отдельно или автообновления нет, коннектор уступает место связке с Google Sheets.</li>
+    <li><b>Стоимость строк (R18).</b> Полный каталог в одной таблице — около 2 100 ₽ в месяц сверх базового тарифа сайта.</li>
+  </ul>
+</section>
+
+<p class="foot-note">Макет: ITProvision, релиз 0.7.1, решение ADR-021 от 2026-12-06. Значения — из реальных прайс-файлов поставщиков 3Logic, H3C и складского файла серверов; цены 3Logic пересчитаны в рубли по курсу прайса 85,1293.</p>
+
+</div>
+</body>
+</html>
