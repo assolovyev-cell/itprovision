@@ -140,7 +140,7 @@ def read_source(raw, profile):
                 if count > MAX_ROWS:
                     raise InputError("row_limit", number)
                 if is_csv and len(cells) != len(header) or len(cells) > len(header):
-                    yield number, None, f"{len(cells)}/{len(header)}"
+                    yield number, None, repr(cells)[:500]
                 else:
                     mapped = dict(zip(header, cells))
                     mapped.update(enumerate(cells, start=1))

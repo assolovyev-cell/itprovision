@@ -70,7 +70,8 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
               getattr(adapter, "adapter_code", None) or adapter.supplier_code,
               environment, jsonb(config or {}))).fetchone()
         sid = supplier["id"]
-        if source_evidence and supplier["config"].get("import_profile") != (config or {}).get("import_profile"):
+        if (getattr(adapter, "adapter_code", None) == "file_price"
+                and supplier["config"].get("import_profile") != (config or {}).get("import_profile")):
             raise ValueError("Профиль импорта изменился после получения задания")
         # Supplier upsert holds the row lock until commit. Compare after acquiring it,
         # so an older fetch finishing late cannot replace a newer snapshot.

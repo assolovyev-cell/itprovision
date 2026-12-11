@@ -62,6 +62,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({i["row"] for i in batch.issues if i["row"]}, {2, 3, 4, 5, 6})
         self.assertEqual(sum(i["reason"] == "duplicate_id" for i in batch.issues), 2)
         self.assertTrue(any(i["field"] == "stocks.main" and i["raw"] == "-2" for i in batch.issues))
+        self.assertTrue(any(i["reason"] == "field_count_mismatch" and "Too few" in i["raw"] for i in batch.issues))
 
     def test_snapshot_count_and_profile_path_are_fail_closed(self):
         with self.assertRaises(ValueError):
