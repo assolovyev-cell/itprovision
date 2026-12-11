@@ -12,7 +12,7 @@ from typing import Any
 from public_properties import project_properties, render_specs
 
 from pricing import (_freshness_hours, _observed_fresh, _load_candidates, _commercial_choice,
-                     _commercial_snapshot, _native_rub)
+                     _commercial_snapshot, _native_rub, AVAILABLE_STOCK_SQL)
 
 DATASETS = {"products", "categories", "product_properties"}
 try:
@@ -76,27 +76,23 @@ def _fresh(row, now):
 
 
 def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
+    # Enable only after verifying NULL quantity with the connected storefront.
+    qualitative_enabled = os.getenv("ITPROVISION_PUBLISH_QUALITATIVE_STOCK") == "1"
     if not master_ids:
         return {}
     rows = conn.execute("""
       SELECT sp.master_product_id, o.id AS offer_id, s.id AS supplier_id, s.code AS supplier_code, s.adapter_code,
         s.priority AS supplier_priority, s.reliability_score, s.freshness_policy,
         o.available_for_order, o.min_order_quantity, o.multiplicity, o.lead_time_days,
-        COALESCE(st.quantity,0) AS stock_quantity, st.stock_observed_at,
-        st.can_reserve_ok, st.stock_latest_at,
+        st.quantity AS stock_quantity, st.observed_at AS stock_observed_at,
+        st.qualitative AS stock_qualitative, st.latest_at AS stock_latest_at,
         sp.id AS supplier_product_id
       FROM supplier_products sp
       JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE
       JOIN supplier_offers o ON o.supplier_product_id=sp.id
       JOIN product_match_decisions md ON md.supplier_product_id=sp.id
         AND md.status IN ('new_master','auto_matched','manual')
-      LEFT JOIN LATERAL (
-        SELECT SUM(quantity) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS quantity,
-          MIN(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS stock_observed_at,
-          MAX(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS stock_latest_at,
-          BOOL_OR(can_reserve IS DISTINCT FROM FALSE AND quantity>0) AS can_reserve_ok
-        FROM supplier_offer_stocks WHERE offer_id=o.id AND observed_at>=o.last_seen_at
-      ) st ON TRUE
+      LEFT JOIN LATERAL (""" + AVAILABLE_STOCK_SQL + """) st ON TRUE
       WHERE sp.master_product_id=ANY(%s) AND sp.is_active=TRUE
         AND o.available_for_order IS DISTINCT FROM FALSE
         AND (o.min_order_quantity IS NULL OR o.min_order_quantity<=1)
@@ -110,7 +106,9 @@ def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
             continue
         quantity = Decimal(str(row["stock_quantity"])) if row.get("stock_quantity") is not None else Decimal(0)
         if not quantity.is_finite() or quantity <= 0:
-            continue
+            if not (qualitative_enabled and row.get("stock_qualitative") and quantity == 0):
+                continue
+            row["stock_quantity"] = None
         if not _fresh(row, now):
             continue
         if row.get("can_reserve_ok") is False:
@@ -121,6 +119,11 @@ def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
 
 def _eligible_offers(conn, master_id: int, now: datetime):
     return _eligible_offers_bulk(conn, [int(master_id)], now).get(int(master_id), [])
+
+
+def _public_quantity(row):
+    quantity = row["stock_quantity"]
+    return None if quantity is None else float(quantity)
 
 
 def _request_offer(rows):
@@ -153,7 +156,7 @@ def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: da
     _, meta = _load_candidates(conn,master_id,now)
     eligible = {r["offer_id"]:r for r in rows}
     group = [(r,c) for r,c in meta if c.offer_id in eligible and c.currency == "RUB"
-             and c.stock_fresh and c.stock_quantity is not None and c.stock_quantity > 0 and _native_rub(r,c)]
+             and c.stock_fresh and (c.qualitative_stock or c.stock_quantity is not None and c.stock_quantity > 0) and _native_rub(r,c)]
     if {c.offer_id for _,c in group} != set(eligible):
         return fallback
     decision = _commercial_choice(conn,master_id,group,"RUB",now)
@@ -240,7 +243,7 @@ def _product_rows(conn, *, include_properties=False):
             "price": float(chosen["retail_price"]) if chosen["retail_price"] is not None else None,
             "price_status": chosen["price_status"],
             "price_label": {"active":"Цена рассчитана", "request":"Цена по запросу", "pending":"Цена уточняется"}[chosen["price_status"]],
-            "currency": currency, "qty": float(chosen["stock_quantity"]),
+            "currency": currency, "qty": _public_quantity(chosen),
             "in_stock": "В наличии", "category_ids": ",".join(str(x) for x in product["category_ids"]),
             "image": _image_payload(product.get("image")), "specs": render_specs(public_pairs),
             "created_at": _json_value(product["created_at"]),
@@ -286,7 +289,7 @@ def product_eligibility(conn, master_id: int):
         "reason_codes":reasons,"assigned_categories":[{"id":c["id"],"name":c["name"],"publish_enabled":c["publish_enabled"],"source":c["source"]} for c in categories],
         "selected_offer_id":chosen["offer_id"] if chosen else None,
         "selected_supplier_id":chosen["supplier_id"] if chosen else None,
-        "available_stock":float(chosen["stock_quantity"]) if chosen else None,
+        "available_stock":_public_quantity(chosen) if chosen else None,
         "price_status":price_status}
 
 

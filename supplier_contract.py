@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from availability import Availability
 from decimal import Decimal
 from typing import Optional, Protocol, Sequence, runtime_checkable
 
@@ -58,6 +59,7 @@ class SupplierStock:
     departure_date: Optional[str] = None
     arrival_date: Optional[str] = None
     delivery_date: Optional[str] = None
+    availability: Optional[Availability] = None
 
 @dataclass(frozen=True)
 class SupplierOffer:

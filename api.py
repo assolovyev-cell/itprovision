@@ -429,6 +429,47 @@ def patch_supplier(supplier_id: int, payload: SupplierPatch, user: dict = Depend
                                        operational_status=payload.operational_status)
 
 
+class AvailabilityProfilePut(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+    columns: dict[str, dict[str, list[str | None]]]
+
+
+def _availability_profile_row(conn, supplier_id, *, lock=False):
+    row = conn.execute("SELECT adapter_code,config FROM suppliers WHERE id=%s"
+                       + (" FOR UPDATE" if lock else ""), (supplier_id,)).fetchone()
+    if row is None:
+        raise ApiError("supplier_not_found", "Поставщик не найден", status=404)
+    if row["adapter_code"] != "file_price":
+        raise ApiError("invalid_availability_profile", "Профиль применим к файловым поставщикам", status=422)
+    return row["config"] or {}
+
+
+@app.get("/api/v1/suppliers/{supplier_id}/availability-profile", tags=["suppliers"])
+def get_availability_profile(supplier_id: int, user: dict = Depends(require_admin),
+                             conn=Depends(get_conn)):
+    config = _availability_profile_row(conn, supplier_id)
+    return {"profile": config.get("profile"), "override": config.get("availability_profile")}
+
+
+@app.put("/api/v1/suppliers/{supplier_id}/availability-profile", tags=["suppliers"])
+def put_availability_profile(supplier_id: int, payload: AvailabilityProfilePut,
+                             user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    from availability import validate_profile
+    from db import jsonb
+    config = _availability_profile_row(conn, supplier_id, lock=True)
+    override = payload.model_dump()
+    try:
+        validate_profile(config.get("profile"), override)
+    except ValueError as exc:
+        raise ApiError("invalid_availability_profile", str(exc), status=422) from exc
+    current = config.get("availability_profile")
+    if current and current["version"] == override["version"] and current != override:
+        raise ApiError("availability_version_conflict", "Укажите новую версию словаря", status=409)
+    conn.execute("UPDATE suppliers SET config=jsonb_set(config,'{availability_profile}',%s),updated_at=now() WHERE id=%s",
+                 (jsonb(override), supplier_id))
+    return {"profile": config.get("profile"), "override": override}
+
+
 @app.patch("/api/v1/suppliers/{supplier_id}/connection", tags=["suppliers"])
 def patch_connection(supplier_id: int, payload: ConnectionPatch, user: dict = Depends(require_admin),
                      conn=Depends(get_conn)):

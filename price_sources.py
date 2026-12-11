@@ -15,12 +15,13 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
-from normalizer import (clean_text, normalize_availability, normalize_sku, parse_decimal,
+from availability import normalize_availability, observation
+from normalizer import (clean_text, normalize_sku, parse_decimal,
                         parse_date, parse_int, parse_money, sku_key, title_key)
 from xlsx_reader import read_table
 
@@ -44,6 +45,7 @@ class SourceRecord:
     weight_kg: Optional[Decimal] = None
     volume_m3: Optional[Decimal] = None
     warranty: Optional[str] = None
+    stock_evidence: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class FilePriceSource:
     def __init__(self, profile: PriceSourceProfile, *, price_dir: str):
         self.profile = profile
         self.price_dir = Path(price_dir)
+        self.availability_config = None
 
     # --- поиск файла ---
     def find_file(self) -> Path:
@@ -129,6 +132,13 @@ class FilePriceSource:
             return ""
         return clean_text(cells[index])
 
+    def raw(self, cells, index):
+        return None if index is None else cells[index] if index < len(cells) else ""
+
+    def stock_signal(self, cells, index, column):
+        return normalize_availability(self.raw(cells, index), self.profile.code, column,
+                                      self.availability_config)
+
     def records(self, report, *, path=None) -> list:
         raise NotImplementedError
 
@@ -160,7 +170,9 @@ class ThreeLogicSource(FilePriceSource):
                 self.cell(cells, idx["Раздел"]),
                 self.cell(cells, idx["Подраздел 1"]),
                 self.cell(cells, idx["Подраздел 2"])) if part)
-            availability = normalize_availability(self.cell(cells, idx["Наличие"]))
+            signal = self.stock_signal(cells, idx["Наличие"], "availability")
+            availability = {"available": "in_stock", "reserved": "reserved",
+                            "absent": "out_of_stock"}.get(signal.status, "unknown")
             properties = []
             for label, column in (("Объём", "Объем за шт."), ("Брутто, кг", "Брутто"),
                                   ("Гарантия, мес", "Гарантия, мес")):
@@ -176,6 +188,7 @@ class ThreeLogicSource(FilePriceSource):
                 properties=tuple(properties),
                 prices=(("end_user_web", amount, self.profile.default_currency),) if amount is not None else (),
                 availability=availability,
+                stock_evidence=(("warehouse", signal),),
                 city="Москва",
                 row_number=row_number,
                 weight_kg=parse_decimal(self.cell(cells, idx["Брутто"])),
@@ -217,27 +230,34 @@ class SoftTroniSource(FilePriceSource):
             if not prices:
                 report.skip(row_number, "no_price", external_id)
             stocks: list = []
-            available = False
+            evidence = []
             for warehouse in self.profile.warehouses:
-                free = parse_int(self.cell(cells, warehouse.free)) if warehouse.free is not None else None
-                on_hand = parse_int(self.cell(cells, warehouse.on_hand)) if warehouse.on_hand is not None else None
-                reserve = parse_int(self.cell(cells, warehouse.reserve)) if warehouse.reserve is not None else None
-                transit = parse_int(self.cell(cells, warehouse.transit_qty)) if warehouse.transit_qty is not None else None
-                eta = parse_date(self.cell(cells, warehouse.transit_eta)) if warehouse.transit_eta is not None else None
-                if free is not None and free >= 0:
-                    stocks.append((warehouse.id, Decimal(free), f"Свободно {free}", None))
-                    available = available or free > 0
-                elif on_hand is not None and on_hand >= 0 and reserve is not None and reserve >= 0:
-                    free = max(0, on_hand - reserve)
-                    stocks.append((warehouse.id, Decimal(free), f"Свободно {free}", None))
-                    available = available or free > 0
-                if transit is not None and transit >= 0:
-                    stocks.append((f"{warehouse.id}-transit", Decimal(transit),
-                                   f"Транзит {transit}", eta))
-                if reserve is not None and reserve > 0:
-                    stocks.append((f"{warehouse.id}-reserve", Decimal(reserve),
-                                   f"Резерв {reserve}", None))
-            availability = "in_stock" if available else "unknown"
+                for column, index, location in (
+                    ("free", warehouse.free, warehouse.id),
+                    ("reserve", warehouse.reserve, f"{warehouse.id}-reserve"),
+                    ("transit", warehouse.transit_qty, f"{warehouse.id}-transit"),
+                ):
+                    if index is None:
+                        continue
+                    signal = self.stock_signal(cells, index, f"{warehouse.id}.{column}")
+                    if column == "free" and signal.status == "unknown" and not clean_text(signal.raw):
+                        on_hand = self.raw(cells, warehouse.on_hand)
+                        reserved = self.raw(cells, warehouse.reserve)
+                        on_hand_qty, reserve_qty = parse_int(on_hand), parse_int(reserved)
+                        if all(q is not None and q >= 0 for q in (on_hand_qty, reserve_qty)):
+                            signal = observation(f"on_hand={on_hand}; reserve={reserved}", "warehouse",
+                                                 signal.profile_version,
+                                                 quantity=Decimal(max(0, on_hand_qty - reserve_qty)))
+                    if signal.quantity is not None and signal.quantity != signal.quantity.to_integral_value():
+                        signal = observation(signal.raw, signal.location_type, signal.profile_version)
+                    if signal.status == "unknown" and not clean_text(signal.raw):
+                        continue
+                    if column == "reserve" and signal.status == "absent":
+                        continue
+                    eta = parse_date(self.cell(cells, warehouse.transit_eta)) if column == "transit" else None
+                    stocks.append((location, signal.quantity, warehouse.label, eta))
+                    evidence.append((location, signal))
+            availability = "in_stock" if any(s.status == "available" for _, s in evidence) else "unknown"
             result.append(SourceRecord(
                 external_id=external_id,
                 name=self.cell(cells, idx["name"]) or None,
@@ -246,6 +266,7 @@ class SoftTroniSource(FilePriceSource):
                 category_path=(),
                 prices=tuple(prices),
                 stocks=tuple(stocks),
+                stock_evidence=tuple(evidence),
                 availability=availability,
                 must_keep_rrc=True,
                 city="Москва",
@@ -265,11 +286,13 @@ class H3cSource(FilePriceSource):
         if idx["code"] is None or idx["qty"] is None:
             raise ValueError("h3c: в шапке нет обязательных колонок Product Code и Qty")
         merged: dict = {}
+        source_quantities = {}
         category: tuple = ()
         for row_number, cells in rows:
             code = self.cell(cells, idx["code"])
             product_name = self.cell(cells, idx["name"])
-            quantity = parse_decimal(self.cell(cells, idx["qty"]))
+            signal = self.stock_signal(cells, idx["qty"], "qty")
+            quantity = signal.quantity
             if not product_name and not self.cell(cells, idx["qty"]):
                 if code:
                     category = (code,)
@@ -279,6 +302,7 @@ class H3cSource(FilePriceSource):
                 report.skip(row_number, "no_sku")
                 continue
             key = normalize_sku(code)
+            source_quantities.setdefault(key, []).append(signal)
             entry = merged.get(key)
             if entry is None:
                 properties = []
@@ -306,7 +330,20 @@ class H3cSource(FilePriceSource):
                 stocks=(("h3c", total, "Склад H3C", None),),
                 availability="in_stock" if total > 0 else "out_of_stock",
                 city="Москва", row_number=entry.row_number)
-        result = list(merged.values())
+        result = []
+        for key, entry in merged.items():
+            signals = source_quantities[key]
+            raw = " | ".join(s.raw or "" for s in signals)
+            total = entry.stocks[0][1] if entry.stocks else None
+            if total is None:
+                signal = next((s for s in signals if s.status == "available"), signals[0])
+                combined = replace(signal, raw=raw)
+            else:
+                lower_bound = any(s.quantity_kind != "exact" for s in signals)
+                combined = observation(raw, "warehouse", signals[0].profile_version,
+                                       quantity=total, lower_bound=lower_bound)
+            availability = "in_stock" if combined.status == "available" else entry.availability
+            result.append(replace(entry, availability=availability, stock_evidence=(("h3c", combined),)))
         report.count("products", len(result))
         return result
 
@@ -337,24 +374,22 @@ class ServerStockSource(FilePriceSource):
                 value = self.cell(cells, idx[column])
                 if value:
                     properties.append((label, value))
-            stocks = []
             availability = "unknown"
-            stock_mark = self.cell(cells, idx["stock"])
-            transit_mark = self.cell(cells, idx["transit"])
-            if stock_mark == "**" or normalize_availability(stock_mark) == "in_stock":
-                stocks.append(("warehouse", None, f"Склад {stock_mark}", None))
+            warehouse = self.stock_signal(cells, idx["stock"], "stock")
+            transit = self.stock_signal(cells, idx["transit"], "transit")
+            if warehouse.status == "available":
                 availability = "in_stock"
-            elif normalize_availability(stock_mark) == "out_of_stock":
+            elif transit.status == "transit":
+                availability = "on_order"
+            elif warehouse.status == "absent":
                 availability = "out_of_stock"
-            if transit_mark == "***" or normalize_availability(transit_mark) in {"in_stock", "on_order"}:
-                stocks.append(("transit", None, f"Транзит {transit_mark}", None))
-                availability = "in_stock" if availability == "in_stock" else "on_order"
             result.append(SourceRecord(
                 external_id=external_id,
                 name=f"{model} ({vendor})" if vendor else model,
                 mpn=external_id, brand=vendor or None,
                 category_path=("Серверы",), properties=tuple(properties), prices=(),
-                stocks=tuple(stocks), availability=availability,
+                availability=availability,
+                stock_evidence=(("warehouse", warehouse), ("transit", transit)),
                 city="Москва", row_number=row_number))
             report.count("products")
         return result

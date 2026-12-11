@@ -1,7 +1,7 @@
 name: MVP supplier PostgreSQL acceptance
 on:
   pull_request:
-    branches: [development/acl-fix-2-mvp]
+    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01]
     paths:
       - '**.py'
       - '.github/workflows/mvp-supplier-acceptance.yml'
@@ -52,3 +52,5 @@ jobs:
         run: python -c "from db import migrate; migrate()"
       - name: Supplier integration acceptance
         run: python -m unittest -v tests.supplier_postgres_integration
+      - name: Stock integration acceptance
+        run: python -m unittest -v tests.test_availability tests.stock_postgres_integration

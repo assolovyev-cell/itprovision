@@ -14,6 +14,7 @@ import hashlib
 from decimal import Decimal
 from typing import Optional
 
+from availability import validate_profile
 from currency_rates import RateError, RateProvider
 from normalizer import NormalizationReport
 from price_sources import get_source
@@ -42,6 +43,10 @@ class FilePriceAdapter:
         self.shipment_city = str(self.config.get("shipment_city") or "Москва")
         self.report = report or NormalizationReport(source=self.profile_code)
         self.source = get_source(self.profile_code, price_dir=self.price_dir)
+        overrides = self.config.get("availability_profile")
+        if overrides is not None:
+            validate_profile(self.profile_code, overrides)
+            self.source.availability_config = overrides
         self.supplier_code = self.source.profile.supplier_code
         self.supplier_name = self.source.profile.supplier_name
         self.rate_provider = rate_provider or RateProvider(
@@ -133,10 +138,14 @@ class FilePriceAdapter:
                 self.report.count("price_converted")
                 prices.append(SupplierPrice(price_type, converted, "RUB"))
             stocks: list = []
-            for location_id, quantity, description, arrival_date in record.stocks:
-                stocks.append(SupplierStock(location_id, "warehouse", description,
-                                           quantity, can_reserve=False if location_id == "transit" or location_id.endswith(("-reserve", "-transit")) else None,
-                                           arrival_date=arrival_date))
+            stock_details = {key: (description, arrival) for key, _, description, arrival in record.stocks}
+            for location_id, signal in record.stock_evidence:
+                description, arrival = stock_details.get(location_id, (None, None))
+                stocks.append(SupplierStock(location_id, signal.location_type, description,
+                                           signal.quantity,
+                                           quantity_is_lower_bound=signal.quantity_kind == "lower_bound",
+                                           can_reserve=signal.status == "available",
+                                           arrival_date=arrival, availability=signal))
             product = SupplierProduct(
                 self.supplier_code, record.external_id, record.mpn, record.brand,
                 record.name, record.name, record.name,

@@ -48,7 +48,7 @@ class SupplierMvpTests(unittest.TestCase):
             self.assertEqual(offer.prices[0].amount, Decimal("1000"))
             self.assertIsNone(offer.available_for_order)
             self.assertEqual({s.location_id: (s.quantity, s.can_reserve) for s in offer.stock},
-                             {"msk": (0, None), "msk-transit": (8, False), "msk-reserve": (4, False)})
+                             {"msk": (0, False), "msk-transit": (8, False), "msk-reserve": (4, False)})
             self.assertEqual(adapter.observed_at, datetime.fromtimestamp(path.stat().st_mtime, timezone.utc))
             digest = adapter.file_digest()
             _write_xlsx(Path(root) / "Stock_other.xlsx", "Stocks", [["new file"]])
@@ -74,7 +74,8 @@ class SupplierMvpTests(unittest.TestCase):
                 ["0002", "Zero", 0]])
             adapter = FilePriceAdapter(profile="h3c", config={"price_dir": root})
             unknown, zero = adapter.get_offers([], "Москва")
-            self.assertEqual(unknown.stock, ())
+            self.assertIsNone(unknown.stock[0].quantity)
+            self.assertEqual(unknown.stock[0].availability.status, "unknown")
             self.assertIsNone(unknown.available_for_order)
             self.assertEqual(zero.stock[0].quantity, 0)
             self.assertFalse(zero.available_for_order)
@@ -86,7 +87,7 @@ class SupplierMvpTests(unittest.TestCase):
             adapter = FilePriceAdapter(profile="servers_stock", config={"price_dir": root})
             offer, = adapter.get_offers([], "Москва")
             self.assertFalse(offer.available_for_order)
-            self.assertEqual([s.location_id for s in offer.stock], ["transit"])
+            self.assertEqual([s.availability.status for s in offer.stock], ["absent", "transit"])
             self.assertFalse(offer.stock[0].can_reserve)
             self.assertEqual(offer.prices, ())
 
