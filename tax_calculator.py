@@ -132,3 +132,40 @@ def calculate_profitability(
             supplier_payment=_money(payment) if payment is not None else None,
             tax_data_complete=input_rate is not None,
         )
+
+
+def minimum_sale_price(*, procurement_price, procurement_price_includes_vat,
+                       input_vat_rate, input_vat_recoverable,
+                       output_vat_rate=D("0.22"), min_margin_percent=D("0"),
+                       direct_costs_ex_vat=D("0")):
+    """Безопасная нижняя граница цены с НДС; точная рациональная арифметика.
+
+    Маржа относится к закупочной себестоимости; отдельный порог исключает
+    убыток с учётом известных прямых расходов. Не заменяет коммерческую сетку.
+    """
+    from fractions import Fraction
+    if type(procurement_price_includes_vat) is not bool:
+        raise ValueError("Неизвестен формат закупочной цены")
+    if type(input_vat_recoverable) is not bool:
+        raise ValueError("Неизвестно право на вычет НДС")
+    def exact(value, name):
+        if isinstance(value, (float, bool)):
+            raise ValueError(f"Требуется точное десятичное значение: {name}")
+        d = _decimal(value, name)
+        if len(d.as_tuple().digits) > 80 or abs(d.as_tuple().exponent) > 80:
+            raise ValueError(f"Недопустимая точность: {name}")
+        return Fraction(d)
+    p = exact(procurement_price, "закупка")
+    i = exact(input_vat_rate, "входной НДС")
+    o = exact(output_vat_rate, "исходящий НДС")
+    m = exact(min_margin_percent, "маржа") / 100
+    e = exact(direct_costs_ex_vat, "расходы")
+    if p <= 0 or e < 0 or not (0 <= i < 1 and 0 <= o < 1 and 0 <= m < 1):
+        raise ValueError("Недопустимые параметры финансовой защиты")
+    base = p / (1 + i) if procurement_price_includes_vat else p
+    effective = base if input_vat_recoverable else base * (1 + i)
+    floor = max(effective / (1 - m), effective + e) * (1 + o)
+    cents = -(-(floor * 100) // 1)
+    if cents > 9999999999999999:
+        raise ValueError("Цена выходит за диапазон NUMERIC(20,6)")
+    return D(f"{cents // 100}.{cents % 100:02d}")
