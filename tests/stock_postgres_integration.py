@@ -24,8 +24,10 @@ class QualityFeed(FixtureFeed):
         transit_signal = normalize_availability("9", "servers_stock", "transit")
         transit = SupplierStock("T", "transit", None, Decimal(9), can_reserve=False, availability=transit_signal)
         for offer in super().get_offers(category_ids, city):
-            yield replace(offer, product=replace(offer.product, mpn="STOCK-SYNTHETIC-01", brand="Synthetic-Stock"),
-                          stock=(quality, transit, *(offer.stock if self.quantitative else ())),
+            product = replace(offer.product, mpn="STOCK-SYNTHETIC-01", brand="Synthetic-Stock",
+                              name="Stock Fixture", localized_name="Qualitative Inventory Fixture",
+                              product_name="Stock Fixture")
+            yield replace(offer, product=product, stock=(quality, transit, *(offer.stock if self.quantitative else ())),
                           min_order_quantity=Decimal(self.minimum))
 
 
@@ -46,6 +48,7 @@ class StockPostgresIntegration(unittest.TestCase):
             product = conn.execute("""SELECT p.master_product_id, p.source_payload FROM supplier_products p
               JOIN suppliers s ON s.id=p.supplier_id WHERE s.code=%s""", (feed.supplier_code,)).fetchone()
         master = product["master_product_id"]
+        self.assertIsNotNone(master, "The dedicated stock fixture must get its own master product")
         saved = product["source_payload"]["availability_v1"][city]["Q"]
         self.assertEqual((saved["raw"], saved["quantity_kind"]), ("**", "qualitative"))
         with connect() as conn:
