@@ -71,25 +71,33 @@ def validate_profile(profile, config):
     if not isinstance(columns, dict) or not columns or not columns.keys() <= supported.keys():
         raise ValueError("Неизвестный столбец для профиля")
     for column, tokens in columns.items():
-        if not isinstance(tokens, dict) or len(tokens) > 64:
-            raise ValueError("Некорректный словарь столбца")
-        for token, rule in tokens.items():
-            if not isinstance(token, str) or len(token) > 40 or token != clean_text(token).casefold():
-                raise ValueError("Обозначения должны быть нормализованы")
-            if not isinstance(rule, list) or len(rule) != 2 or not isinstance(rule[0], str) or rule[0] not in STATES:
-                raise ValueError("Некорректное правило наличия")
-            status, level = rule
-            if (level is not None and (not isinstance(level, str) or level not in LEVELS or status != "available")
-                    or status == "available" and supported[column] != "warehouse"):
-                raise ValueError("Недопустимый статус или уровень")
+        validate_dictionary(tokens, supported[column])
+
+
+def validate_dictionary(tokens, location_type):
+    if not isinstance(tokens, dict) or len(tokens) > 64:
+        raise ValueError("Некорректный словарь столбца")
+    for token, rule in tokens.items():
+        if not isinstance(token, str) or len(token) > 40 or token != clean_text(token).casefold():
+            raise ValueError("Обозначения должны быть нормализованы")
+        if not isinstance(rule, list) or len(rule) != 2 or not isinstance(rule[0], str) or rule[0] not in STATES:
+            raise ValueError("Некорректное правило наличия")
+        status, level = rule
+        if (level is not None and (not isinstance(level, str) or level not in LEVELS or status != "available")
+                or status == "available" and location_type != "warehouse"):
+            raise ValueError("Недопустимый статус или уровень")
 
 
 def normalize_availability(raw, profile, column, config=None):
     location_type = COLUMN_TYPES[profile][column]
-    key = clean_text(raw).casefold()
     custom = (config or {}).get("columns", {})
     dictionary = custom.get(column, DEFAULTS.get(profile, {}).get(column, {}))
     version = config["version"] if column in custom else "builtin-1"
+    return interpret_availability(raw, location_type, version, dictionary)
+
+
+def interpret_availability(raw, location_type, version, dictionary, *, number_parser=parse_decimal):
+    key = clean_text(raw).casefold()
     if raw is None:
         return observation(raw, location_type, version)
     if key in dictionary:
@@ -100,7 +108,7 @@ def normalize_availability(raw, profile, column, config=None):
     bound = re.match(r"^(?:>=|>|≥)", key)
     lower_bound = bound is not None
     text = key[bound.end():].strip() if bound else key
-    quantity = parse_decimal(text)
+    quantity = number_parser(text)
     if quantity is not None and (quantity < 0 or lower_bound and quantity == 0):
         quantity = None
     return observation(raw, location_type, version, quantity=quantity, lower_bound=lower_bound)

@@ -200,13 +200,16 @@ def _build_file_adapter(job: dict) -> tuple:
     """Адаптер поставщика «прайс-файл» (релиз 0.7.0, ADR-020)."""
     from adapters.file_price import FilePriceAdapter
     config = dict(job.get("supplier_config") or {})
+    price_dir = config.get("price_dir") or os.getenv("ITPROVISION_PRICE_DIR", "/data/prices")
+    config["price_dir"] = str(price_dir)
+    city = str(config.get("shipment_city") or os.getenv("ITPROVISION_SHIPMENT_CITY", "Москва"))
+    if config.get("import_profile") is not None:
+        from adapters.mapped_price import MappedPriceAdapter
+        return MappedPriceAdapter(job["supplier_code"], config["import_profile"], price_dir, city), city
     profile = str(config.get("profile") or "").strip().lower()
     if not profile:
         raise ValueError("В конфигурации поставщика не указан profile для файлового прайса")
-    price_dir = config.get("price_dir") or os.getenv("ITPROVISION_PRICE_DIR", "/data/prices")
-    config["price_dir"] = str(price_dir)
-    city = config.get("shipment_city") or os.getenv("ITPROVISION_SHIPMENT_CITY", "Москва")
-    return FilePriceAdapter(profile=profile, config=config), str(city)
+    return FilePriceAdapter(profile=profile, config=config), city
 
 
 def _build_ocs_adapter(job: dict, deadline: float | None = None) -> tuple[OcsAdapter, str]:

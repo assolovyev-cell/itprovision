@@ -77,6 +77,13 @@ class FilePriceAdapter:
             self._records = records
         return self._records
 
+    @property
+    def full_snapshot(self):
+        # A skipped data row can hide an existing offer. Known header records
+        # and empty price fields on retained offers do not imply missing offers.
+        return not any(issue["reason"] in {"no_sku", "no_model", "rate_unavailable"}
+                       for issue in self.report.skipped)
+
     def file_digest(self) -> str:
         """SHA-256 файла прайса — чтобы журнал разбора знал, какой файл читался."""
         self.records()
