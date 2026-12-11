@@ -67,6 +67,15 @@ class ProfitabilityTests(unittest.TestCase):
         )
         self.assertEqual(result.procurement_cost_for_profit, D("854.00"))
 
+    def test_vat_treatment_flags_must_be_explicit_booleans(self):
+        with self.assertRaisesRegex(ValueError, "должен быть bool"):
+            self.base(procurement_price_includes_vat="false")
+        with self.assertRaisesRegex(ValueError, "должен быть bool или None"):
+            self.base(
+                procurement_price_includes_vat=True,
+                input_vat_recoverable="false",
+            )
+
     def test_unknown_recovery_status_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "Неизвестен статус возмещения"):
             self.base(
