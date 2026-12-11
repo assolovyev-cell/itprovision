@@ -13,6 +13,11 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
     if not category_ids:
         raise ValueError(f"Поставщик {adapter.supplier_code}: нет конечных категорий")
     offers = tuple(adapter.get_offers(category_ids, shipment_city))
+    source_evidence = getattr(adapter, "source_evidence", None)
+    content = ({item.external_product_id: item for item in
+                adapter.get_content(tuple(offer.external_product_id for offer in offers))}
+               if source_evidence else {})
+    full_snapshot = getattr(adapter, "full_snapshot", True)
     observed_at = getattr(adapter, "observed_at", None) or started_at
     if observed_at > started_at:
         raise ValueError("Время наблюдения позже начала импорта")
@@ -56,12 +61,17 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                    THEN jsonb_build_object('availability_profile', suppliers.config->'availability_profile')
                    WHEN EXCLUDED.config ? 'availability_profile'
                    THEN jsonb_build_object('availability_profile', EXCLUDED.config->'availability_profile')
+                   ELSE '{}'::jsonb END ||
+              CASE WHEN suppliers.config ? 'import_profile'
+                   THEN jsonb_build_object('import_profile', suppliers.config->'import_profile')
                    ELSE '{}'::jsonb END, updated_at=now()
-          RETURNING id
+          RETURNING id, config
         """, (adapter.supplier_code, getattr(adapter, "supplier_name", None) or ("OCS" if adapter.supplier_code == "ocs" else adapter.supplier_code.upper()),
               getattr(adapter, "adapter_code", None) or adapter.supplier_code,
               environment, jsonb(config or {}))).fetchone()
         sid = supplier["id"]
+        if source_evidence and supplier["config"].get("import_profile") != (config or {}).get("import_profile"):
+            raise ValueError("Профиль импорта изменился после получения задания")
         # Supplier upsert holds the row lock until commit. Compare after acquiring it,
         # so an older fetch finishing late cannot replace a newer snapshot.
         latest = conn.execute("""SELECT MAX(o.last_seen_at) AS observed_at FROM supplier_offers o
@@ -102,6 +112,17 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                   source_payload, '{availability_v1}',
                   COALESCE(source_payload->'availability_v1','{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb))
                   WHERE id=%s""", (shipment_city, jsonb(evidence), prod["id"]))
+                if source_evidence:
+                    conn.execute("""UPDATE supplier_products SET source_payload=jsonb_set(
+                      source_payload, '{import_v1}',
+                      COALESCE(source_payload->'import_v1','{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb))
+                      WHERE id=%s""", (shipment_city, jsonb(source_evidence(p.external_id)), prod["id"]))
+                    conn.execute("""INSERT INTO supplier_product_content(supplier_product_id,properties)
+                      VALUES (%s,%s) ON CONFLICT(supplier_product_id) DO UPDATE SET
+                      properties=EXCLUDED.properties,updated_at=now()""",
+                      (prod["id"], jsonb([{"name": prop.name, "value": prop.value,
+                       "type": prop.value_type, "unit": prop.unit, "description": prop.description}
+                       for prop in content[p.external_id].properties])))
                 offer_row = conn.execute("""
                   INSERT INTO supplier_offers(supplier_product_id,shipment_city,available_for_order,min_order_quantity,
                     multiplicity,must_keep_rrc,discount_b2b,last_seen_at)
@@ -142,13 +163,14 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                                  (oid,loc,stock.quantity,stock.quantity_is_lower_bound,stock.can_reserve))
             # Keep products, match decisions and history. Only this city's offers
             # are retired, and a later successful snapshot can reactivate them.
-            conn.execute("""UPDATE supplier_offers o SET available_for_order=FALSE,last_seen_at=%s
-              FROM supplier_products p WHERE p.id=o.supplier_product_id AND p.supplier_id=%s
-              AND o.shipment_city=%s AND o.id <> ALL(%s::bigint[])""",
-              (observed_at, sid, shipment_city, imported_ids))
+            if full_snapshot:
+                conn.execute("""UPDATE supplier_offers o SET available_for_order=FALSE,last_seen_at=%s
+                  FROM supplier_products p WHERE p.id=o.supplier_product_id AND p.supplier_id=%s
+                  AND o.shipment_city=%s AND o.id <> ALL(%s::bigint[])""",
+                  (observed_at, sid, shipment_city, imported_ids))
             conn.execute("""UPDATE supplier_sync_runs SET status='success',finished_at=now(),categories_count=%s,
-              products_count=%s,offers_count=%s,is_complete=TRUE WHERE id=%s""",
-              (len(categories),len({o.external_product_id for o in offers}),len(offers),run_id))
+              products_count=%s,offers_count=%s,is_complete=%s WHERE id=%s""",
+              (len(categories),len({o.external_product_id for o in offers}),len(offers),full_snapshot,run_id))
         except Exception as exc:
             # Исключение откатывает транзакцию целиком; отдельная запись failed делается ниже.
             raise

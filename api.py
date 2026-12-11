@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import api_core
 import api_service
 from api_core import ApiError
+from import_profile import ImportProfile, MAX_BYTES
 
 LOG = logging.getLogger("itprovision.api")
 
@@ -468,6 +469,43 @@ def put_availability_profile(supplier_id: int, payload: AvailabilityProfilePut,
     conn.execute("UPDATE suppliers SET config=jsonb_set(config,'{availability_profile}',%s),updated_at=now() WHERE id=%s",
                  (jsonb(override), supplier_id))
     return {"profile": config.get("profile"), "override": override}
+
+
+@app.get("/api/v1/suppliers/{supplier_id}/import-profile", tags=["suppliers"])
+def get_import_profile(supplier_id: int, user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    return {"profile": _availability_profile_row(conn, supplier_id).get("import_profile")}
+
+
+@app.put("/api/v1/suppliers/{supplier_id}/import-profile", tags=["suppliers"])
+def put_import_profile(supplier_id: int, payload: ImportProfile, user: dict = Depends(require_admin),
+                       conn=Depends(get_conn)):
+    from db import jsonb
+    config = _availability_profile_row(conn, supplier_id, lock=True)
+    profile = payload.model_dump(mode="json")
+    current = config.get("import_profile")
+    if current and current.get("version") == payload.version and current != profile:
+        raise ApiError("import_profile_version_conflict", "Укажите новую версию профиля", status=409)
+    conn.execute("UPDATE suppliers SET config=jsonb_set(config,'{import_profile}',%s),updated_at=now() WHERE id=%s",
+                 (jsonb(profile), supplier_id))
+    return {"profile": profile}
+
+
+@app.post("/api/v1/suppliers/{supplier_id}/import-preview", tags=["suppliers"])
+async def preview_import(supplier_id: int, request: Request, user: dict = Depends(require_admin),
+                         conn=Depends(get_conn)):
+    from starlette.concurrency import run_in_threadpool
+    from adapters.mapped_price import preview, preview_report
+    config = _availability_profile_row(conn, supplier_id)
+    if not config.get("import_profile"):
+        raise ApiError("import_profile_required", "У поставщика отсутствует профиль импорта", status=422)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_BYTES:
+            raise ApiError("import_file_too_large", "Превышен размер файла", status=413)
+        raw.extend(chunk)
+    report = await run_in_threadpool(preview, bytes(raw), ImportProfile.model_validate(config["import_profile"]),
+                                     "preview", str(config.get("shipment_city") or "Москва"))
+    return jsonable_encoder(preview_report(report))
 
 
 @app.patch("/api/v1/suppliers/{supplier_id}/connection", tags=["suppliers"])
