@@ -24,6 +24,11 @@ class ProfitabilityResult:
     estimated_net_profit: Decimal
     commercial_margin_percent: Decimal
     estimated_net_profitability_percent: Decimal
+    input_vat: Optional[Decimal] = None
+    deductible_input_vat: Optional[Decimal] = None
+    estimated_vat_balance: Optional[Decimal] = None
+    procurement_ex_vat: Optional[Decimal] = None
+    supplier_payment: Optional[Decimal] = None
     tax_data_complete: bool = True
     tax_note: str = (
         "Управленческая оценка по товарной позиции; не является налоговой "
@@ -78,21 +83,28 @@ def calculate_profitability(
     if not D("0") <= output_rate < D("1") or not D("0") <= profit_rate <= D("1"):
         raise ValueError("Ставки НДС и налога на прибыль должны быть в диапазоне 0..1")
 
+    input_rate = None if input_vat_rate is None else _decimal(input_vat_rate, "input_vat_rate")
+    if input_rate is not None and not D("0") <= input_rate < D("1"):
+        raise ValueError("Некорректная ставка входного НДС")
     if procurement_price_includes_vat and input_vat_recoverable is None:
         raise ValueError("Неизвестен статус возмещения входного НДС")
-    if procurement_price_includes_vat and input_vat_recoverable:
-        if input_vat_rate is None:
-            raise ValueError("Неизвестна ставка входного НДС при возмещаемом НДС")
-        input_rate = _decimal(input_vat_rate, "input_vat_rate")
-        if not D("0") <= input_rate < D("1"):
-            raise ValueError("Некорректная ставка входного НДС")
-        procurement_net = procurement / (D("1") + input_rate)
-    else:
-        # Non-recoverable or VAT-exclusive procurement remains a full cost.
-        procurement_net = procurement
+    if input_rate is None and procurement_price_includes_vat and input_vat_recoverable:
+        raise ValueError("Неизвестна ставка входного НДС при возмещаемом НДС")
+    if input_rate is not None and input_rate > 0 and input_vat_recoverable is None:
+        raise ValueError("Неизвестен статус возмещения входного НДС")
 
     with localcontext() as ctx:
-        ctx.prec = 40
+        ctx.prec = 80
+        purchase_base = purchase_vat = payment = deductible = None
+        if input_rate is not None:
+            purchase_base = procurement / (1 + input_rate) if procurement_price_includes_vat else procurement
+            payment = procurement if procurement_price_includes_vat else procurement * (1 + input_rate)
+            purchase_vat = payment - purchase_base
+            deductible = purchase_vat if input_vat_recoverable else D("0")
+            procurement_net = payment - deductible
+        else:
+            # Legacy unknown-rate input: preserve cost estimate only; no VAT balance.
+            procurement_net = procurement
         revenue_net_exact = selling / (D("1") + output_rate)
         output_vat_exact = selling - revenue_net_exact
         profit_before_tax_exact = revenue_net_exact - procurement_net - direct_costs
@@ -111,6 +123,12 @@ def calculate_profitability(
             profit_before_tax=_money(profit_before_tax_exact),
             estimated_profit_tax=_money(estimated_tax_exact),
             estimated_net_profit=_money(net_profit_exact),
-            commercial_margin_percent=margin_exact,
-            estimated_net_profitability_percent=net_margin_exact,
+            commercial_margin_percent=_money(margin_exact),
+            estimated_net_profitability_percent=_money(net_margin_exact),
+            input_vat=_money(purchase_vat) if purchase_vat is not None else None,
+            deductible_input_vat=_money(deductible) if deductible is not None else None,
+            estimated_vat_balance=_money(output_vat_exact - deductible) if deductible is not None else None,
+            procurement_ex_vat=_money(purchase_base) if purchase_base is not None else None,
+            supplier_payment=_money(payment) if payment is not None else None,
+            tax_data_complete=input_rate is not None,
         )
