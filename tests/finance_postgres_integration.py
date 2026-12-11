@@ -9,6 +9,7 @@ from tests.supplier_postgres_integration import FixtureFeed
 
 class DomesticFinanceFeed(FixtureFeed):
     adapter_code = "ocs"
+    currency = "RUB"
 
     def __init__(self):
         super().__init__()
@@ -18,12 +19,13 @@ class DomesticFinanceFeed(FixtureFeed):
         for offer in super().get_offers(category_ids, city):
             product = replace(offer.product, mpn="FINANCE-CI-01", brand="Finance Fixture", vat_percent=None,
                               name="Finance Cost Fixture", localized_name="Finance Cost Fixture")
-            yield replace(offer, product=product, prices=(replace(offer.prices[0], amount=D("100000")),))
+            yield replace(offer, product=product, prices=(replace(offer.prices[0], amount=D("100000"), currency=self.currency),))
 
 
 class FinancePostgresIntegration(unittest.TestCase):
     def test_profile_history_pricing_publisher_and_manual_floor(self):
         from api import FinancialPreview, add_company_tax_profile, add_supplier_tax_profile, finance_preview
+        from currency_rates import CBR_CACHE_SOURCE, MOSCOW
         from creatium_connector import _eligible_offers, _select_offer
         from db import connect, require_test_target
         from finance_profiles import CompanyProfile, SupplierProfile, get_profile_history
@@ -72,3 +74,21 @@ class FinancePostgresIntegration(unittest.TestCase):
             t = now()
             self.assertEqual(_select_offer(conn, master, _eligible_offers(conn, master, t), "RUB", t)["retail_price"],
                              D("100000.00"))
+
+        # A fresh verified daily reference does not remove a missing market gate.
+        with connect() as conn:
+            conn.execute("""INSERT INTO currency_rates(currency,rate,source,as_of)
+                VALUES ('USD',92.12345,%s,%s)""", (CBR_CACHE_SOURCE, now().astimezone(MOSCOW).date()))
+        feed.currency = "USD"
+        import_supplier(feed, "Finance City")
+        self.assertEqual(run_pricing(master_product_ids=[master])["needs_update"], 1)
+        with connect() as conn:
+            last = conn.execute("""SELECT status,explanation FROM pricing_calculations
+              WHERE master_product_id=%s ORDER BY id DESC LIMIT 1""", (master,)).fetchone()
+            self.assertEqual(last["status"], "needs_update")
+            rejected, = last["explanation"]["offers"]
+            self.assertIn("fx_market_policy_not_confirmed", rejected["blocks"])
+            self.assertEqual(rejected["fx_reference"]["calculation_rate"], "92.1234")
+            self.assertEqual(rejected["original_price"]["currency"], "USD")
+            t = now()
+            self.assertIsNone(_select_offer(conn, master, _eligible_offers(conn, master, t), "RUB", t)["retail_price"])
