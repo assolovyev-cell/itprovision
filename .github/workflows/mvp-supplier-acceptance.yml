@@ -1,7 +1,7 @@
 name: MVP supplier PostgreSQL acceptance
 on:
   pull_request:
-    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02]
+    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03]
     paths:
       - '**.py'
       - '.github/workflows/mvp-supplier-acceptance.yml'
@@ -56,3 +56,9 @@ jobs:
         run: python -m unittest -v tests.test_availability tests.stock_postgres_integration
       - name: Mapped import integration acceptance
         run: python -m unittest -v tests.test_import_profiles tests.import_postgres_integration
+      - name: Install pinned finance candidate into disposable cluster
+        env:
+          ITPROVISION_FINANCE_DISPOSABLE_SCHEMA: 7dd3fdf5e9e3b604c04e6b6dab525a15ddb30cd381dc3e5dbfaa78d314bbae32
+        run: python -m tests.install_finance_test_schema
+      - name: Finance integration acceptance
+        run: python -m unittest -v tests.test_tax_calculator tests.test_finance_integration tests.finance_postgres_integration

@@ -59,6 +59,7 @@ class FilePriceAdapter:
         self._file_name = ""
         self.observed_at = None
         self._file_sha256 = None
+        self._price_evidence = {}
 
     # --- данные источника ---
     def records(self):
@@ -130,9 +131,11 @@ class FilePriceAdapter:
                 continue
             category = categories.get(category_id)
             prices: list = []
+            price_evidence = self._price_evidence[record.external_id] = {}
             for price_type, amount, currency in record.prices:
                 if amount is None:
                     continue
+                entry = price_evidence[price_type] = {"source_amount": str(amount), "currency": currency}
                 if str(currency).upper() == "RUB":
                     prices.append(SupplierPrice(price_type, amount, "RUB"))
                     continue
@@ -142,6 +145,7 @@ class FilePriceAdapter:
                     self.report.skip(record.row_number, "rate_unavailable",
                                      f"{currency}: {exc}")
                     continue
+                entry["legacy_applied_rate"] = {"rate": str(rate.rate), "source": rate.source, "as_of": rate.as_of}
                 self.report.count("price_converted")
                 prices.append(SupplierPrice(price_type, converted, "RUB"))
             stocks: list = []
@@ -167,6 +171,9 @@ class FilePriceAdapter:
                 {"in_stock": True, "unknown": None}.get(record.availability, False),
                 Decimal("1"), Decimal("1"), record.must_keep_rrc))
         return tuple(offers)
+
+    def legacy_price_observation(self, external_product_id):
+        return self._price_evidence[external_product_id]
 
     def get_content(self, external_product_ids) -> tuple:
         wanted = set(external_product_ids or ())

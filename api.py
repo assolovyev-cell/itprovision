@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import hmac
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -31,6 +32,7 @@ import api_core
 import api_service
 from api_core import ApiError
 from import_profile import ImportProfile, MAX_BYTES
+from finance_profiles import CompanyProfile, SupplierProfile
 
 LOG = logging.getLogger("itprovision.api")
 
@@ -386,6 +388,74 @@ def current_user(user: dict = Depends(get_current_user)):
 
 
 # --- поставщики ----------------------------------------------------------
+
+def _require_finance_schema(conn):
+    from finance_profiles import finance_schema_available
+    if not finance_schema_available(conn):
+        raise ApiError("finance_schema_not_available", "Финансовая схема недоступна", status=503)
+
+
+def _require_finance_supplier(conn, supplier_id):
+    if not conn.execute("SELECT id FROM suppliers WHERE id=%s", (supplier_id,)).fetchone():
+        raise ApiError("supplier_not_found", "Поставщик не найден", status=404)
+
+
+def _write_tax_profile(conn, scope, profile, user):
+    from finance_profiles import append_profile
+    _require_finance_schema(conn)
+    try:
+        append_profile(conn, scope, profile, user["username"])
+    except ValueError as exc:
+        raise ApiError("tax_profile_version_conflict", str(exc), status=409) from exc
+    return {"scope": scope, "version": profile.version}
+
+
+@app.get("/api/v1/finance/tax-profile", tags=["finance"])
+def company_tax_profiles(user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    from finance_profiles import get_profile_history
+    _require_finance_schema(conn)
+    return {"versions": get_profile_history(conn, "company")}
+
+
+@app.post("/api/v1/finance/tax-profile", status_code=201, tags=["finance"])
+def add_company_tax_profile(payload: CompanyProfile, user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    return _write_tax_profile(conn, "company", payload, user)
+
+
+@app.get("/api/v1/suppliers/{supplier_id}/tax-profile", tags=["finance"])
+def supplier_tax_profiles(supplier_id: int, user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    from finance_profiles import get_profile_history
+    _require_finance_supplier(conn, supplier_id)
+    _require_finance_schema(conn)
+    return {"versions": get_profile_history(conn, f"supplier:{supplier_id}")}
+
+
+@app.post("/api/v1/suppliers/{supplier_id}/tax-profile", status_code=201, tags=["finance"])
+def add_supplier_tax_profile(supplier_id: int, payload: SupplierProfile,
+                             user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    _require_finance_supplier(conn, supplier_id)
+    return _write_tax_profile(conn, f"supplier:{supplier_id}", payload, user)
+
+
+class FinancialPreview(BaseModel):
+    manual_price: Decimal | None = Field(default=None, gt=0, lt=10**14, max_digits=16, decimal_places=2)
+
+
+@app.post("/api/v1/products/{master_id}/finance-preview", tags=["finance"])
+def finance_preview(master_id: int, payload: FinancialPreview,
+                    user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    from finance_pricing import financial_decision
+    from pricing import _load_candidates
+    _require_finance_schema(conn)
+    if not conn.execute("SELECT id FROM master_products WHERE id=%s", (master_id,)).fetchone():
+        raise ApiError("product_not_found", "Товар не найден", status=404)
+    now = datetime.now(timezone.utc)
+    _, meta = _load_candidates(conn, master_id, now)
+    decision, offers = financial_decision(conn, master_id, meta, now, manual_price=payload.manual_price)
+    return {"master_id": master_id, "status": "qualified" if decision else "blocked",
+            "price": str(decision["retail"]) if decision else None,
+            "offer_id": decision["candidate"].offer_id if decision else None, "offers": offers}
+
 
 @app.get("/api/v1/suppliers", tags=["suppliers"])
 def list_suppliers(limit: int | None = Query(default=None, ge=1, le=api_core.MAX_PAGE_SIZE),

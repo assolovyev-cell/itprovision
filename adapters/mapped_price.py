@@ -214,7 +214,7 @@ def map_offer(row, root, profile, supplier, city, categories, rates):
             rate_evidence = {"raw": rate, "value": str(parsed_rate)}
         price_vat = boolean(read_value(mapping.vat_included, row, root), f"prices.{price_type}.vat_included")
         prices.append(SupplierPrice(price_type, amount, code))
-        amounts[price_type] = {"raw": value, "currency": code, "raw_currency": raw_code,
+        amounts[price_type] = {"raw": value, "source_amount": str(amount), "currency": code, "raw_currency": raw_code,
                                "rate": rate_evidence, "vat_included": included if price_vat is None else price_vat}
     stocks = {}
     for mapping in profile.stocks:
