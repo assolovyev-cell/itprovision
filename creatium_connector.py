@@ -88,7 +88,7 @@ def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
         st.qualitative AS stock_qualitative, st.latest_at AS stock_latest_at,
         sp.id AS supplier_product_id
       FROM supplier_products sp
-      JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE
+      JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE AND s.reliability_score>0
       JOIN supplier_offers o ON o.supplier_product_id=sp.id
       JOIN product_match_decisions md ON md.supplier_product_id=sp.id
         AND md.status IN ('new_master','auto_matched','manual')
@@ -102,7 +102,8 @@ def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
     eligible = {}
     for row in rows:
         row = dict(row)
-        if row.get("available_for_order") is False:
+        if (row.get("available_for_order") is False or
+                row.get("reliability_score") is not None and Decimal(str(row["reliability_score"])) <= 0):
             continue
         quantity = Decimal(str(row["stock_quantity"])) if row.get("stock_quantity") is not None else Decimal(0)
         if not quantity.is_finite() or quantity <= 0:

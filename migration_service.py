@@ -103,7 +103,20 @@ def implementation_digest():
     return digest({name: sha256((ROOT / name).read_bytes()).hexdigest() for name in files})
 
 
-def approval():
+FINANCE_VERSION = "MVP-FINANCE-04.sql"
+FINANCE_FILE = ROOT / "G1-MIG-01" / "candidates" / FINANCE_VERSION
+FINANCE_SHA256 = "7dd3fdf5e9e3b604c04e6b6dab525a15ddb30cd381dc3e5dbfaa78d314bbae32"
+FINANCE_TABLE = "finance_tax_profiles"
+
+
+def finance_payload():
+    raw = FINANCE_FILE.read_bytes()
+    if sha256(raw).hexdigest() != FINANCE_SHA256:
+        raise RuntimeError("Migration Gate: SHA-256 финансовой миграции не совпал")
+    return raw.decode("utf-8")
+
+
+def approval(*, finance=False):
     try:
         path = os.environ["ITPROVISION_MIGRATION_APPROVAL_FILE"]
         record = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -117,6 +130,8 @@ def approval():
             "release": f"{(ROOT / 'VERSION').read_text(encoding='utf-8').strip()}-g1-unified",
             "operation": "apply-001-010",
         }
+        if finance:
+            bound.update(operation="apply-finance-04", finance_sha256=FINANCE_SHA256)
         if any(record.get(k) != v for k, v in bound.items()):
             raise ValueError
         for key in ("approval_reference", "operator"):
@@ -192,6 +207,42 @@ def run():
     LOG.info("Migration Gate: %s", result)
 
 
+def _applied_versions(conn):
+    if not conn.execute("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS ready").fetchone()["ready"]:
+        raise RuntimeError("Migration Gate: LEDGER_SCHEMA_CONFLICT")
+    return {r["version"] for r in conn.execute("SELECT version FROM public.schema_migrations").fetchall()}
+
+
+def _verify_finance_access(conn):
+    rights = {name: runtime_privileges(name) for name in READ}
+    rights[FINANCE_TABLE] = ["SELECT", "INSERT"]
+    verify_security(conn, table_rights=rights, sequences=runtime_sequences(conn))
+
+
+def run_finance():
+    record = approval(finance=True)
+    base = set(migration_payloads())
+    content = finance_payload()
+    with connect(purpose="migration") as conn:
+        migration_lock(conn)
+        current = digest(catalog(conn))
+        applied = _applied_versions(conn)
+        if current == record["approved_post_sha256"] and applied == base | {FINANCE_VERSION}:
+            _verify_finance_access(conn)
+            return "already_applied"
+        if current != record["approved_pre_sha256"] or applied != base:
+            raise RuntimeError("Migration Gate: DRIFT_DETECTED_OR_UNAPPROVED_PRE_STATE")
+        verify_runtime_access(conn)
+        conn.execute(content)
+        if digest(catalog(conn)) != record["approved_post_sha256"]:
+            raise RuntimeError("Migration Gate: итоговый контракт финансовой схемы не совпал")
+        conn.execute(sql.SQL("GRANT SELECT, INSERT ON TABLE {} TO {}").format(
+            sql.Identifier("public", FINANCE_TABLE), sql.Identifier(APP_ROLE)))
+        _verify_finance_access(conn)
+        conn.execute("INSERT INTO public.schema_migrations(version) VALUES (%s)", (FINANCE_VERSION,))
+        return "applied"
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
@@ -200,6 +251,8 @@ def main():
             with connect(purpose="integration", read_only=True) as conn:
                 snapshot = catalog(conn)
             print(json.dumps({"catalog_sha256": digest(snapshot), "catalog": snapshot}, ensure_ascii=False))
+        elif sys.argv[1:] == ["--apply-finance"]:
+            LOG.info("Finance Gate: %s", run_finance())
         elif sys.argv[1:]:
             raise RuntimeError("Migration Gate: неподдерживаемые параметры запуска")
         else:

@@ -3,12 +3,12 @@ from dataclasses import asdict, replace
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 
 from currency_rates import CBR_CACHE_SOURCE, MOSCOW, Rate, RateError, _validate_rate
+from fx_controls import calculation_rate, convert_to_rub
 from finance_profiles import CompanyTreatment, SupplierTreatment, active_profile, finance_schema_available
 from tax_calculator import calculate_profitability, minimum_sale_price, purchase_amounts
 
 D = Decimal
 CENT = D("0.01")
-RATE_STEP = D("0.0001")
 
 
 def money(value):
@@ -30,13 +30,12 @@ def reference_fx(conn, currency, now):
     try:
         rate = _validate_rate(Rate(currency, record["rate"], "cbr", record["as_of"].isoformat()),
                               currency, source="cbr", requested_date=when.isoformat())
-        applied = rate.rate.quantize(RATE_STEP, rounding=ROUND_HALF_EVEN)
-        if applied <= 0:
-            return None
+        applied = calculation_rate(rate.rate)
     except (RateError, ArithmeticError, TypeError, ValueError):
         return None
     return {"source": rate.source, "as_of": rate.as_of, "original_rate": str(rate.rate),
-            "calculation_rate": str(applied), "usable_for_publication": False}
+            "calculation_rate": str(applied), "observation_origin": "verified_cache",
+            "original_rate_is_cache_value": True, "usable_for_publication": False}
 
 
 def prepare_offer(conn, row, candidate, company, supplier, now):
@@ -47,6 +46,11 @@ def prepare_offer(conn, row, candidate, company, supplier, now):
     fx = None
     blocked = []
     internal = {"offer_id": candidate.offer_id, "original_price": original}
+    if evidence:
+        internal["source_snapshot"] = {
+            "sha256": row["import_evidence"].get("snapshot_sha256"),
+            "observed_at": row["import_evidence"].get("observed_at"),
+        }
     preserved = row.get("adapter_code") == "ocs" or bool(
         evidence and evidence.get("currency") == candidate.currency
         and evidence.get("source_amount") and D(evidence["source_amount"]) == candidate.procurement_price)
@@ -60,7 +64,7 @@ def prepare_offer(conn, row, candidate, company, supplier, now):
         blocked.append("fx_source_provenance_unknown")
     procurement_rub = candidate.procurement_price
     if candidate.currency != "RUB" and fx:
-        procurement_rub *= D(fx["calculation_rate"])
+        procurement_rub, _ = convert_to_rub(procurement_rub, fx["original_rate"])
     if company is None:
         blocked.append("company_tax_profile_missing")
     if supplier is None:
