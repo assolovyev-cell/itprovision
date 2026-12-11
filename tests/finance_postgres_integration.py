@@ -92,3 +92,23 @@ class FinancePostgresIntegration(unittest.TestCase):
             self.assertEqual(rejected["original_price"]["currency"], "USD")
             t = now()
             self.assertIsNone(_select_offer(conn, master, _eligible_offers(conn, master, t), "RUB", t)["retail_price"])
+
+        # A disqualified supplier cannot provide stock or a price. A different,
+        # matched direct-RUB offer still needs complete independent proof.
+        alternative = DomesticFinanceFeed()
+        import_supplier(alternative, "Finance City")
+        run_matching()
+        with connect() as conn:
+            conn.execute("UPDATE suppliers SET reliability_score=0 WHERE id=%s", (supplier_id,))
+            alt = conn.execute("""SELECT p.master_product_id, s.id supplier_id FROM supplier_products p
+              JOIN suppliers s ON s.id=p.supplier_id WHERE s.code=%s""", (alternative.supplier_code,)).fetchone()
+            self.assertEqual(alt["master_product_id"], master)
+            add_supplier_tax_profile(alt["supplier_id"], SupplierProfile(version="rub-alt", valid_from=starting,
+                treatment={"input_vat_rate":"0.22","price_includes_vat":True,"input_vat_recoverable":True,
+                           "deduction_evidence":"SYNTHETIC-CI-ONLY"}), admin, conn)
+        self.assertEqual(run_pricing(master_product_ids=[master])["calculated"], 1)
+        with connect() as conn:
+            t = now()
+            rows = _eligible_offers(conn, master, t)
+            self.assertEqual([row["supplier_id"] for row in rows], [alt["supplier_id"]])
+            self.assertEqual(_select_offer(conn, master, rows, "RUB", t)["retail_price"], D("100000.00"))
