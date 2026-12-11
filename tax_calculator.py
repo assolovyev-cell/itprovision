@@ -1,0 +1,111 @@
+"""Управленческие показатели прибыльности для налогового профиля ОСНО.
+
+Не заменяет налоговый учёт компании. Функция требует явного VAT treatment
+закупки и возвращает оценку налога на прибыль по конкретной позиции.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+from typing import Optional
+
+D = Decimal
+CENT = D("0.01")
+
+
+@dataclass(frozen=True)
+class ProfitabilityResult:
+    revenue_ex_vat: Decimal
+    output_vat: Decimal
+    procurement_cost_for_profit: Decimal
+    direct_costs: Decimal
+    profit_before_tax: Decimal
+    estimated_profit_tax: Decimal
+    estimated_net_profit: Decimal
+    commercial_margin_percent: Decimal
+    estimated_net_profitability_percent: Decimal
+    tax_data_complete: bool = True
+    tax_note: str = (
+        "Управленческая оценка по товарной позиции; не является налоговой "
+        "базой или суммой налога к уплате по организации."
+    )
+
+
+def _decimal(value: Decimal | str | int, field: str) -> Decimal:
+    try:
+        result = value if isinstance(value, Decimal) else D(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"Некорректное значение: {field}") from exc
+    if not result.is_finite():
+        raise ValueError(f"Некорректное значение: {field}")
+    return result
+
+
+def _money(value: Decimal) -> Decimal:
+    return value.quantize(CENT, rounding=ROUND_HALF_EVEN)
+
+
+def calculate_profitability(
+    *,
+    selling_price_incl_vat: Decimal | str | int,
+    output_vat_rate: Decimal | str | int = D("0.22"),
+    procurement_price: Decimal | str | int,
+    procurement_price_includes_vat: bool,
+    input_vat_rate: Optional[Decimal | str | int],
+    input_vat_recoverable: bool,
+    direct_costs_ex_vat: Decimal | str | int = D("0"),
+    profit_tax_rate: Decimal | str | int = D("0.25"),
+) -> ProfitabilityResult:
+    """Рассчитать раздельные коммерческую маржу и оценку прибыли после налога.
+
+    Закупочный VAT исключается из себестоимости только если он явно включён
+    в закупочную цену и признан возмещаемым. Неизвестный VAT treatment
+    отклоняется, чтобы не создавать ложную точность.
+    """
+    selling = _decimal(selling_price_incl_vat, "selling_price_incl_vat")
+    output_rate = _decimal(output_vat_rate, "output_vat_rate")
+    procurement = _decimal(procurement_price, "procurement_price")
+    direct_costs = _decimal(direct_costs_ex_vat, "direct_costs_ex_vat")
+    profit_rate = _decimal(profit_tax_rate, "profit_tax_rate")
+
+    if selling <= 0 or procurement < 0 or direct_costs < 0:
+        raise ValueError("Цена продажи должна быть положительной, затраты — неотрицательными")
+    if not D("0") <= output_rate < D("1") or not D("0") <= profit_rate <= D("1"):
+        raise ValueError("Ставки НДС и налога на прибыль должны быть в диапазоне 0..1")
+
+    if procurement_price_includes_vat:
+        if input_vat_rate is None:
+            raise ValueError("Неизвестна ставка входного НДС при цене закупки с НДС")
+        input_rate = _decimal(input_vat_rate, "input_vat_rate")
+        if not D("0") <= input_rate < D("1"):
+            raise ValueError("Некорректная ставка входного НДС")
+        if input_vat_recoverable:
+            procurement_net = procurement / (D("1") + input_rate)
+        else:
+            procurement_net = procurement
+    else:
+        procurement_net = procurement
+
+    with localcontext() as ctx:
+        ctx.prec = 40
+        revenue_net_exact = selling / (D("1") + output_rate)
+        output_vat_exact = selling - revenue_net_exact
+        profit_before_tax_exact = revenue_net_exact - procurement_net - direct_costs
+        estimated_tax_exact = max(D("0"), profit_before_tax_exact) * profit_rate
+        net_profit_exact = profit_before_tax_exact - estimated_tax_exact
+        if revenue_net_exact <= 0:
+            raise ValueError("Выручка без НДС должна быть положительной")
+        margin_exact = (revenue_net_exact - procurement_net) / revenue_net_exact * D("100")
+        net_margin_exact = net_profit_exact / revenue_net_exact * D("100")
+
+        return ProfitabilityResult(
+            revenue_ex_vat=_money(revenue_net_exact),
+            output_vat=_money(output_vat_exact),
+            procurement_cost_for_profit=_money(procurement_net),
+            direct_costs=_money(direct_costs),
+            profit_before_tax=_money(profit_before_tax_exact),
+            estimated_profit_tax=_money(estimated_tax_exact),
+            estimated_net_profit=_money(net_profit_exact),
+            commercial_margin_percent=margin_exact,
+            estimated_net_profitability_percent=net_margin_exact,
+        )
