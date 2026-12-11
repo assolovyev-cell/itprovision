@@ -104,8 +104,8 @@ class FilePriceSource:
         return candidates[-1]
 
     # --- чтение ---
-    def read_table(self) -> tuple:
-        path = self.find_file()
+    def read_table(self, path=None) -> tuple:
+        path = path if path is not None else self.find_file()
         header, rows = read_table(path, sheet=self.profile.sheet,
                                  header_row=self.profile.header_row,
                                  data_start=self.profile.data_start)
@@ -129,15 +129,15 @@ class FilePriceSource:
             return ""
         return clean_text(cells[index])
 
-    def records(self, report) -> list:
+    def records(self, report, *, path=None) -> list:
         raise NotImplementedError
 
 
 class ThreeLogicSource(FilePriceSource):
     """Прайс 3Logic: цена в долларах и в рублях, наличие `есть`/`Резерв`."""
 
-    def records(self, report) -> list:
-        header, rows, path = self.read_table()
+    def records(self, report, *, path=None) -> list:
+        header, rows, path = self.read_table(path)
         report.note(f"3logic: файл {path.name}")
         idx = {name: self.resolve(header, name) for name in
                ("Раздел", "Подраздел 1", "Подраздел 2", "Бренд", "Артикул", "Partnumber",
@@ -153,9 +153,9 @@ class ThreeLogicSource(FilePriceSource):
                 continue
             name = self.cell(cells, idx["Наименование"])
             amount = parse_decimal(self.cell(cells, idx["Руб."]))
-            if amount is None:
+            if amount is None or amount < 0:
+                amount = None
                 report.skip(row_number, "no_price", external_id)
-                continue
             path_parts = tuple(part for part in (
                 self.cell(cells, idx["Раздел"]),
                 self.cell(cells, idx["Подраздел 1"]),
@@ -174,7 +174,7 @@ class ThreeLogicSource(FilePriceSource):
                 brand=self.cell(cells, idx["Бренд"]) or None,
                 category_path=path_parts,
                 properties=tuple(properties),
-                prices=(("end_user_web", amount, self.profile.default_currency),),
+                prices=(("end_user_web", amount, self.profile.default_currency),) if amount is not None else (),
                 availability=availability,
                 city="Москва",
                 row_number=row_number,
@@ -188,11 +188,14 @@ class ThreeLogicSource(FilePriceSource):
 class SoftTroniSource(FilePriceSource):
     """Склад-прайс SoftTroni: цены в трёх валютах, остатки по складам."""
 
-    def records(self, report) -> list:
-        header, rows, path = self.read_table()
+    def records(self, report, *, path=None) -> list:
+        header, rows, path = self.read_table(path)
         report.note(f"softtroni: файл {path.name}")
         idx = {name: self.resolve(header, name) for name in
                ("vendor", "sku", "name", "rrc", "price", "sale")}
+        expected_columns = {"sku": "артикул", "rrc": "ррц", "price": "цена"}
+        if any(self.cell(header, idx[key]).casefold() != value for key, value in expected_columns.items()):
+            raise ValueError("softtroni: обязательные колонки смещены или отсутствуют")
         result: list = []
         for row_number, cells in rows:
             sku = self.cell(cells, idx["sku"])
@@ -207,13 +210,12 @@ class SoftTroniSource(FilePriceSource):
             for column, price_type in (("rrc", "end_user_web"), ("price", "order"),
                                        ("sale", "sale")):
                 parsed = parse_money(self.cell(cells, idx[column]))
-                if parsed is None:
+                if parsed is None or parsed[0] < 0:
                     continue
                 amount, currency = parsed
                 prices.append((price_type, amount, currency or self.profile.default_currency))
             if not prices:
                 report.skip(row_number, "no_price", external_id)
-                continue
             stocks: list = []
             available = False
             for warehouse in self.profile.warehouses:
@@ -222,16 +224,16 @@ class SoftTroniSource(FilePriceSource):
                 reserve = parse_int(self.cell(cells, warehouse.reserve)) if warehouse.reserve is not None else None
                 transit = parse_int(self.cell(cells, warehouse.transit_qty)) if warehouse.transit_qty is not None else None
                 eta = parse_date(self.cell(cells, warehouse.transit_eta)) if warehouse.transit_eta is not None else None
-                if free is not None:
+                if free is not None and free >= 0:
                     stocks.append((warehouse.id, Decimal(free), f"Свободно {free}", None))
                     available = available or free > 0
-                elif on_hand is not None:
-                    stocks.append((warehouse.id, Decimal(on_hand), f"На складе {on_hand}", None))
-                    available = available or on_hand > 0
-                if transit is not None:
+                elif on_hand is not None and on_hand >= 0 and reserve is not None and reserve >= 0:
+                    free = max(0, on_hand - reserve)
+                    stocks.append((warehouse.id, Decimal(free), f"Свободно {free}", None))
+                    available = available or free > 0
+                if transit is not None and transit >= 0:
                     stocks.append((f"{warehouse.id}-transit", Decimal(transit),
                                    f"Транзит {transit}", eta))
-                    available = available or transit > 0
                 if reserve is not None and reserve > 0:
                     stocks.append((f"{warehouse.id}-reserve", Decimal(reserve),
                                    f"Резерв {reserve}", None))
@@ -255,8 +257,8 @@ class SoftTroniSource(FilePriceSource):
 class H3cSource(FilePriceSource):
     """Наличие H3C: код товара, количество и аналоги; цен в файле нет."""
 
-    def records(self, report) -> list:
-        header, rows, path = self.read_table()
+    def records(self, report, *, path=None) -> list:
+        header, rows, path = self.read_table(path)
         report.note(f"h3c: файл {path.name}")
         idx = {name: self.resolve(header, name) for name in
                ("code", "name", "description", "qty", "cisco", "huawei")}
@@ -268,7 +270,7 @@ class H3cSource(FilePriceSource):
             code = self.cell(cells, idx["code"])
             product_name = self.cell(cells, idx["name"])
             quantity = parse_decimal(self.cell(cells, idx["qty"]))
-            if not product_name and not quantity:
+            if not product_name and not self.cell(cells, idx["qty"]):
                 if code:
                     category = (code,)
                 report.skip(row_number, "category_header")
@@ -294,7 +296,10 @@ class H3cSource(FilePriceSource):
                     category_path=category, properties=tuple(properties), prices=(),
                     stocks=(), availability="unknown", city="Москва", row_number=row_number)
                 merged[key] = entry
-            total = (entry.stocks[0][1] if entry.stocks else Decimal(0)) + (quantity or Decimal(0))
+            if quantity is None or quantity < 0:
+                report.skip(row_number, "unknown_quantity", key)
+                continue
+            total = (entry.stocks[0][1] if entry.stocks else Decimal(0)) + quantity
             merged[key] = SourceRecord(
                 external_id=entry.external_id, name=entry.name, mpn=entry.mpn, brand=entry.brand,
                 category_path=entry.category_path, properties=entry.properties, prices=(),
@@ -309,12 +314,14 @@ class H3cSource(FilePriceSource):
 class ServerStockSource(FilePriceSource):
     """Матрица наличия серверов: ТТХ в свойствах, наличие маркерами."""
 
-    def records(self, report) -> list:
-        header, rows, path = self.read_table()
+    def records(self, report, *, path=None) -> list:
+        header, rows, path = self.read_table(path)
         report.note(f"servers_stock: файл {path.name}")
         idx = {name: self.resolve(header, name) for name in
                ("vendor", "model", "form", "cpu", "memory", "disks", "pcie", "psu",
                 "stock", "transit")}
+        if idx["model"] is None or idx["stock"] is None or idx["transit"] is None:
+            raise ValueError("servers_stock: отсутствуют колонки Модель, Склад или Транзит")
         result: list = []
         for row_number, cells in rows:
             model = self.cell(cells, idx["model"])
@@ -334,10 +341,12 @@ class ServerStockSource(FilePriceSource):
             availability = "unknown"
             stock_mark = self.cell(cells, idx["stock"])
             transit_mark = self.cell(cells, idx["transit"])
-            if stock_mark:
+            if stock_mark == "**" or normalize_availability(stock_mark) == "in_stock":
                 stocks.append(("warehouse", None, f"Склад {stock_mark}", None))
                 availability = "in_stock"
-            if transit_mark:
+            elif normalize_availability(stock_mark) == "out_of_stock":
+                availability = "out_of_stock"
+            if transit_mark == "***" or normalize_availability(transit_mark) in {"in_stock", "on_order"}:
                 stocks.append(("transit", None, f"Транзит {transit_mark}", None))
                 availability = "in_stock" if availability == "in_stock" else "on_order"
             result.append(SourceRecord(

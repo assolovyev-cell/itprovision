@@ -184,7 +184,7 @@ def _load_candidates(conn, master_id, now):
         BOOL_OR(quantity_is_lower_bound) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS quantity_is_lower_bound,
         MIN(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS observed_at,
         MAX(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS latest_at
-        FROM supplier_offer_stocks WHERE offer_id=o.id) st ON TRUE
+        FROM supplier_offer_stocks WHERE offer_id=o.id AND observed_at>=o.last_seen_at) st ON TRUE
       WHERE mp.id=%s AND sp.is_active=TRUE AND o.available_for_order IS DISTINCT FROM FALSE
         AND (o.min_order_quantity IS NULL OR o.min_order_quantity<=1)
         AND (o.multiplicity IS NULL OR o.multiplicity<=1)

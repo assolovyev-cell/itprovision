@@ -1,22 +1,21 @@
 """Общий транзакционный импорт для любого SupplierAdapter."""
 from __future__ import annotations
 from datetime import datetime, timezone
-from decimal import Decimal
-from typing import Iterable
+import re
 from db import connect, jsonb
-
-
-def _decimal(value):
-    return value if value is None else Decimal(value)
 
 
 def _import_supplier(adapter, shipment_city: str, *, environment="test", config=None, sync_job_id=None):
     # Получаем и валидируем полный ответ ДО открытия транзакции записи.
+    started_at = datetime.now(timezone.utc)
     categories = tuple(adapter.get_categories())
     category_ids = tuple(c.external_id for c in categories if not any(x.parent_external_id == c.external_id for x in categories))
     if not category_ids:
         raise ValueError(f"Поставщик {adapter.supplier_code}: нет конечных категорий")
     offers = tuple(adapter.get_offers(category_ids, shipment_city))
+    observed_at = getattr(adapter, "observed_at", None) or started_at
+    if observed_at > started_at:
+        raise ValueError("Время наблюдения позже начала импорта")
     seen = set()
     for offer in offers:
         if offer.supplier_code != adapter.supplier_code:
@@ -31,9 +30,18 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
         seen.add(key)
         if offer.shipment_city != shipment_city:
             raise ValueError("Адаптер вернул предложение для другого города отгрузки")
+        if len({p.price_type for p in offer.prices}) != len(offer.prices):
+            raise ValueError("Повтор типа цены")
+        if len({s.location_id or "" for s in offer.stock}) != len(offer.stock):
+            raise ValueError("Повтор склада")
+        for stock in offer.stock:
+            if stock.quantity is not None and (not stock.quantity.is_finite() or stock.quantity < 0):
+                raise ValueError("Некорректный остаток")
         for price in offer.prices:
-            if price.amount is not None and price.amount < 0:
+            if price.amount is not None and (not price.amount.is_finite() or price.amount < 0):
                 raise ValueError("Отрицательная цена")
+            if price.currency is not None and not re.fullmatch(r"[A-Z]{3}", price.currency):
+                raise ValueError("Некорректный код валюты")
             if price.amount is not None and not price.currency:
                 raise ValueError("У цены отсутствует валюта")
 
@@ -48,6 +56,13 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
               getattr(adapter, "adapter_code", None) or adapter.supplier_code,
               environment, jsonb(config or {}))).fetchone()
         sid = supplier["id"]
+        # Supplier upsert holds the row lock until commit. Compare after acquiring it,
+        # so an older fetch finishing late cannot replace a newer snapshot.
+        latest = conn.execute("""SELECT MAX(o.last_seen_at) AS observed_at FROM supplier_offers o
+          JOIN supplier_products p ON p.id=o.supplier_product_id WHERE p.supplier_id=%s""", (sid,)).fetchone()
+        if latest["observed_at"] is not None and observed_at < latest["observed_at"]:
+            raise ValueError("Снимок старше уже импортированных данных поставщика")
+        imported_ids = []
         run = conn.execute("INSERT INTO supplier_sync_runs(supplier_id,status,sync_job_id) VALUES (%s,'running',%s) RETURNING id", (sid, sync_job_id)).fetchone()
         run_id = run["id"]
         try:
@@ -78,34 +93,47 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                 offer_row = conn.execute("""
                   INSERT INTO supplier_offers(supplier_product_id,shipment_city,available_for_order,min_order_quantity,
                     multiplicity,must_keep_rrc,discount_b2b,last_seen_at)
-                  VALUES (%s,%s,%s,%s,%s,%s,%s,now())
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                   ON CONFLICT(supplier_product_id,shipment_city) DO UPDATE SET available_for_order=EXCLUDED.available_for_order,
                     min_order_quantity=EXCLUDED.min_order_quantity,multiplicity=EXCLUDED.multiplicity,
-                    must_keep_rrc=EXCLUDED.must_keep_rrc,discount_b2b=EXCLUDED.discount_b2b,last_seen_at=now()
+                    must_keep_rrc=EXCLUDED.must_keep_rrc,discount_b2b=EXCLUDED.discount_b2b,last_seen_at=EXCLUDED.last_seen_at
                   RETURNING id
                 """, (prod["id"],offer.shipment_city,offer.available_for_order,offer.min_order_quantity,
-                      offer.multiplicity,offer.must_keep_rrc,offer.discount_b2b)).fetchone()
+                      offer.multiplicity,offer.must_keep_rrc,offer.discount_b2b,observed_at)).fetchone()
                 oid = offer_row["id"]
+                imported_ids.append(oid)
+                # The application role can UPDATE these tables, but cannot DELETE.
+                conn.execute("""UPDATE supplier_offer_prices SET amount=NULL,currency=NULL WHERE offer_id=%s
+                  AND price_type <> ALL(%s::text[])""", (oid, [p.price_type for p in offer.prices]))
+                conn.execute("""UPDATE supplier_offer_stocks SET quantity=NULL,can_reserve=FALSE,
+                  quantity_is_lower_bound=FALSE WHERE offer_id=%s
+                  AND location_id <> ALL(%s::text[])""", (oid, [s.location_id or "" for s in offer.stock]))
                 for price in offer.prices:
                     conn.execute("""INSERT INTO supplier_offer_prices(offer_id,price_type,amount,currency,observed_at)
-                      VALUES (%s,%s,%s,%s,now()) ON CONFLICT(offer_id,price_type) DO UPDATE SET
-                      amount=EXCLUDED.amount,currency=EXCLUDED.currency,observed_at=now()""",
-                      (oid,price.price_type,price.amount,price.currency))
+                      VALUES (%s,%s,%s,%s,%s) ON CONFLICT(offer_id,price_type) DO UPDATE SET
+                      amount=EXCLUDED.amount,currency=EXCLUDED.currency,observed_at=EXCLUDED.observed_at""",
+                      (oid,price.price_type,price.amount,price.currency,observed_at))
                     conn.execute("INSERT INTO supplier_price_history(offer_id,price_type,amount,currency) VALUES (%s,%s,%s,%s)",
                                  (oid,price.price_type,price.amount,price.currency))
                 for stock in offer.stock:
                     loc = stock.location_id or ""
                     conn.execute("""INSERT INTO supplier_offer_stocks(offer_id,location_id,location_type,description,
                       quantity,quantity_is_lower_bound,can_reserve,departure_date,arrival_date,delivery_date,observed_at)
-                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()) ON CONFLICT(offer_id,location_id) DO UPDATE SET
+                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(offer_id,location_id) DO UPDATE SET
                       location_type=EXCLUDED.location_type,description=EXCLUDED.description,quantity=EXCLUDED.quantity,
                       quantity_is_lower_bound=EXCLUDED.quantity_is_lower_bound,can_reserve=EXCLUDED.can_reserve,
                       departure_date=EXCLUDED.departure_date,arrival_date=EXCLUDED.arrival_date,
-                      delivery_date=EXCLUDED.delivery_date,observed_at=now()""",
+                      delivery_date=EXCLUDED.delivery_date,observed_at=EXCLUDED.observed_at""",
                       (oid,loc,stock.location_type,stock.description,stock.quantity,stock.quantity_is_lower_bound,
-                       stock.can_reserve,stock.departure_date,stock.arrival_date,stock.delivery_date))
+                       stock.can_reserve,stock.departure_date,stock.arrival_date,stock.delivery_date,observed_at))
                     conn.execute("INSERT INTO supplier_stock_history(offer_id,location_id,quantity,quantity_is_lower_bound,can_reserve) VALUES (%s,%s,%s,%s,%s)",
                                  (oid,loc,stock.quantity,stock.quantity_is_lower_bound,stock.can_reserve))
+            # Keep products, match decisions and history. Only this city's offers
+            # are retired, and a later successful snapshot can reactivate them.
+            conn.execute("""UPDATE supplier_offers o SET available_for_order=FALSE,last_seen_at=%s
+              FROM supplier_products p WHERE p.id=o.supplier_product_id AND p.supplier_id=%s
+              AND o.shipment_city=%s AND o.id <> ALL(%s::bigint[])""",
+              (observed_at, sid, shipment_city, imported_ids))
             conn.execute("""UPDATE supplier_sync_runs SET status='success',finished_at=now(),categories_count=%s,
               products_count=%s,offers_count=%s,is_complete=TRUE WHERE id=%s""",
               (len(categories),len({o.external_product_id for o in offers}),len(offers),run_id))

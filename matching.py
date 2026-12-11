@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 from decimal import Decimal
+from normalizer import clean_text
 
 def _db():
     from db import connect, jsonb
@@ -21,7 +22,7 @@ MIN_MARGIN = Decimal("0.03000")
 def normalize(value):
     if value is None:
         return None
-    value = str(value).casefold().strip()
+    value = clean_text(value).casefold()
     value = re.sub(r"[^\w]+", "", value, flags=re.UNICODE)
     return value or None
 
@@ -115,10 +116,10 @@ def run_matching(*, limit=None, recheck_reviews=False):
         sql = f"""SELECT sp.*, s.code AS supplier_code FROM supplier_products sp
           JOIN suppliers s ON s.id=sp.supplier_id
           LEFT JOIN product_match_decisions d ON d.supplier_product_id=sp.id
-          WHERE {where} ORDER BY sp.id"""
+          WHERE {where} AND sp.is_active=TRUE AND s.is_active=TRUE ORDER BY sp.id"""
         if limit is not None:
             sql += " LIMIT %s"; params.append(int(limit))
-        sources = conn.execute(sql, params).fetchall()
+        sources = conn.execute(sql + " FOR UPDATE OF sp", params).fetchall()
         for source in sources:
             # Кандидаты, уже связанные с карточками этого же поставщика, исключаются:
             # повторяющиеся/похожие SKU одного фида не должны схлопываться автоматически.
@@ -175,8 +176,8 @@ def set_manual_match(supplier_product_id: int, master_product_id: int, *, actor=
     """Ручное подтверждение/переназначение связи с защитой от дубля поставщика."""
     connect, _ = _db()
     with connect() as conn:
-        source = conn.execute("SELECT id,supplier_id FROM supplier_products WHERE id=%s", (supplier_product_id,)).fetchone()
-        master = conn.execute("SELECT id FROM master_products WHERE id=%s", (master_product_id,)).fetchone()
+        source = conn.execute("SELECT id,supplier_id FROM supplier_products WHERE id=%s FOR UPDATE", (supplier_product_id,)).fetchone()
+        master = conn.execute("SELECT id FROM master_products WHERE id=%s FOR UPDATE", (master_product_id,)).fetchone()
         if not source or not master:
             raise ValueError("Карточка поставщика или master product не найдены")
         duplicate = conn.execute("""SELECT 1 FROM supplier_products WHERE supplier_id=%s
