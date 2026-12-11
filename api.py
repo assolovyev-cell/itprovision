@@ -897,10 +897,9 @@ def _connector_db_response(dataset, payload, request_bytes):
     import creatium_connector as cc
     from db import connect
     started=time.monotonic(); row_count=0; error_code=None
-    with connect() as conn:
+    with connect(repeatable_read=True) as conn:
         try:
             with conn.transaction():
-                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 result=cc.build_response(conn,dataset,payload)
                 response=JSONResponse(content=result)
                 row_count=len(result["rows"])

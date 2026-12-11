@@ -320,8 +320,7 @@ def run_pricing(*, master_product_ids=None, currency=None):
 
     now = datetime.now(timezone.utc)
     summary = {"calculated": 0, "needs_update": 0, "skipped": 0}
-    with connect() as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    with connect(repeatable_read=True) as conn:
         params = [] if master_product_ids is None else [list(master_product_ids)]
         where = "" if master_product_ids is None else " WHERE id=ANY(%s)"
         for product in conn.execute("SELECT id FROM master_products" + where + " ORDER BY id", params).fetchall():

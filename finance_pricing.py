@@ -99,6 +99,8 @@ def prepare_offer(conn, row, candidate, company, supplier, now):
 
 def financial_decision(conn, master_id, meta, now, *, manual_price=None, all_required=False):
     from pricing import _rule_for, calculate_retail_price, calculate_score
+    if not meta:
+        return None, []
     active = finance_schema_available(conn)
     company = active_profile(conn, "company", now) if active else None
     suppliers = {}

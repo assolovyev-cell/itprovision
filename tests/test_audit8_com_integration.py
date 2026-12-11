@@ -115,7 +115,7 @@ class PricingWriteTests(unittest.TestCase):
     def run_fake(self, rows, rules):
         import sys,types
         candidates,meta=p._load_candidates(Rows(rows),7,NOW)
-        db=self.DB();module=types.SimpleNamespace(connect=lambda:db,jsonb=lambda x:x)
+        db=self.DB();module=types.SimpleNamespace(connect=lambda **kwargs:db,jsonb=lambda x:x)
         with finance_test_profiles(), patch.dict(sys.modules,{'db':module}),patch.object(p,'_load_candidates',return_value=(candidates,meta)),patch.object(p,'_rule_for',side_effect=rules):
             result=p.run_pricing(master_product_ids=[7],currency='RUB')
         return result,db
