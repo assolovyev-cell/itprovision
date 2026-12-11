@@ -1,0 +1,54 @@
+name: MVP supplier PostgreSQL acceptance
+on:
+  pull_request:
+    branches: [development/acl-fix-2-mvp]
+    paths:
+      - '**.py'
+      - '.github/workflows/mvp-supplier-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  supplier-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: itprovision
+          POSTGRES_PASSWORD: ci_ephemeral_admin_only
+          POSTGRES_DB: itprovision_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U itprovision -d itprovision_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ITPROVISION_ENVIRONMENT: test
+      ITPROVISION_DB_PURPOSE: integration
+      ITPROVISION_DB_HOST: localhost
+      DATABASE_URL: postgresql://itprovision_test_runner:ci_ephemeral_runner_only@localhost:5432/itprovision_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Bootstrap dedicated ephemeral PG16
+        env:
+          PGPASSWORD: ci_ephemeral_admin_only
+        run: |
+          set -euo pipefail
+          cluster=$(psql -X -h localhost -U itprovision -d itprovision_test -Atc 'SELECT system_identifier FROM pg_control_system()')
+          [[ "$cluster" =~ ^[1-9][0-9]{0,19}$ ]]
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -v expected_cluster_id="$cluster" -f G1-MIG-01/bootstrap_test_role.psql
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c "ALTER ROLE itprovision_test_runner PASSWORD 'ci_ephemeral_runner_only'"
+          echo "ITPROVISION_DB_CLUSTER_ID=$cluster" >> "$GITHUB_ENV"
+      - name: Apply exact test migrations
+        run: python -c "from db import migrate; migrate()"
+      - name: Supplier integration acceptance
+        run: python -m unittest -v tests.supplier_postgres_integration
