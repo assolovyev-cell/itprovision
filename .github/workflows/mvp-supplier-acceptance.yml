@@ -1,7 +1,7 @@
 name: MVP supplier PostgreSQL acceptance
 on:
   pull_request:
-    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03]
+    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03, feature/mvp-finance-04]
     paths:
       - '**.py'
       - '.github/workflows/mvp-supplier-acceptance.yml'
@@ -62,3 +62,47 @@ jobs:
         run: python -m tests.install_finance_test_schema
       - name: Finance integration acceptance
         run: python -m unittest -v tests.test_tax_calculator tests.test_finance_integration tests.finance_postgres_integration
+
+  finance-migration-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: itprovision
+          POSTGRES_PASSWORD: ci_ephemeral_admin_only
+          POSTGRES_DB: itprovision
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U itprovision -d itprovision"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      ITPROVISION_ENVIRONMENT: test
+      ITPROVISION_DB_HOST: localhost
+      DATABASE_URL: postgresql://itprovision_migrator:ci_ephemeral_migrator_only@localhost:5432/itprovision
+      ITPROVISION_TEST_APP_DSN: postgresql://itprovision_app:ci_ephemeral_app_only@localhost:5432/itprovision
+      ITPROVISION_CI_FINANCE_GATE: disposable-owner-fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Bootstrap dedicated ephemeral Migration Gate cluster
+        env:
+          PGPASSWORD: ci_ephemeral_admin_only
+        run: |
+          set -euo pipefail
+          cluster=$(psql -X -h localhost -U itprovision -d itprovision -Atc 'SELECT system_identifier FROM pg_control_system()')
+          [[ "$cluster" =~ ^[1-9][0-9]{0,19}$ ]]
+          psql -X -h localhost -U itprovision -d itprovision -v ON_ERROR_STOP=1 -v expected_cluster_id="$cluster" -f G1-MIG-01/bootstrap_roles.psql
+          psql -X -h localhost -U itprovision -d itprovision -v ON_ERROR_STOP=1             -c "ALTER ROLE itprovision_migrator PASSWORD 'ci_ephemeral_migrator_only'"             -c "ALTER ROLE itprovision_app PASSWORD 'ci_ephemeral_app_only'"
+          echo "ITPROVISION_DB_CLUSTER_ID=$cluster" >> "$GITHUB_ENV"
+      - name: Test finance upgrade, least privilege and drift
+        run: python -m unittest -v tests.finance_gate_postgres tests.test_fx_controls

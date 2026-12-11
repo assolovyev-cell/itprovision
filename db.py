@@ -259,7 +259,9 @@ def assert_migrations_current():
             ).fetchall()
         }
         missing = sorted(expected - applied)
-        unexpected = sorted(applied - expected)
+        from migration_service import FINANCE_VERSION
+        has_finance = FINANCE_VERSION in applied
+        unexpected = sorted(applied - expected - {FINANCE_VERSION})
         if missing or unexpected:
             details = []
             if missing:
@@ -275,6 +277,9 @@ def assert_migrations_current():
             version for version in sorted(expected)
             if not _migration_schema_is_present(conn, version)
         ]
+        if has_finance and not conn.execute("""SELECT
+                  to_regclass('public.finance_tax_profiles') IS NOT NULL AS present""").fetchone()["present"]:
+            invalid.append(FINANCE_VERSION)
         if invalid:
             raise RuntimeError(
                 "Журнал миграций не соответствует фактической схеме для: "

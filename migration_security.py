@@ -41,7 +41,8 @@ SELECT kind, name, pg_get_userbyid(owner) AS owner,
                              CASE WHEN grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee)::text END,
                              privilege_type,is_grantable,pg_get_userbyid(grantor)::text)
                              ORDER BY grantee,privilege_type,grantor)
-                   FROM aclexplode(acl) x WHERE kind='schema' OR grantee<>owner), '[]'::jsonb) AS grants
+                   FROM aclexplode(CASE WHEN cardinality(acl)>0 THEN acl END) x
+                   WHERE kind='schema' OR grantee<>owner), '[]'::jsonb) AS grants
   FROM objects ORDER BY kind,name
 """
 
@@ -49,7 +50,8 @@ DEFAULTS = """
 SELECT defaclrole::regrole::text AS owner, defaclnamespace=0 AS is_global,
        defaclobjtype::text AS kind,
        COALESCE((SELECT jsonb_agg(jsonb_build_array(grantee,privilege_type,is_grantable))
-                   FROM aclexplode(defaclacl) x WHERE grantee<>defaclrole), '[]'::jsonb) AS grants
+                   FROM aclexplode(CASE WHEN cardinality(defaclacl)>0 THEN defaclacl END) x
+                        WHERE grantee<>defaclrole), '[]'::jsonb) AS grants
   FROM pg_default_acl
  WHERE defaclnamespace='public'::regnamespace OR defaclrole IN (
        SELECT oid FROM pg_roles WHERE rolname IN ('itprovision_app','itprovision_migrator'))

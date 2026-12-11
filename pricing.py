@@ -188,7 +188,7 @@ def _load_candidates(conn, master_id, now):
         sp.source_payload->'import_v1'->o.shipment_city AS import_evidence,
         sp.source_payload->'legacy_price_v1'->o.shipment_city AS legacy_price_evidence
       FROM supplier_products sp
-      JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE
+      JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE AND s.reliability_score>0
       JOIN supplier_offers o ON o.supplier_product_id=sp.id
       JOIN supplier_offer_prices p ON p.offer_id=o.id AND p.price_type IN ('order','price_list')
         AND p.amount>0 AND p.currency IS NOT NULL
@@ -206,6 +206,8 @@ def _load_candidates(conn, master_id, now):
     best = {}
     for raw in rows:
         row = dict(raw)
+        if D(row["reliability_score"]) <= 0:
+            continue
         policy = row["freshness_policy"] or {}
         ttl = _freshness_hours(row["supplier_code"], policy, "price_ttl_hours", 18)
         # A newer import of the offer which did not update a price cannot refresh it.

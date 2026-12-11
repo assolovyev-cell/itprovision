@@ -5,6 +5,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+FINANCE_VERSION = "MVP-FINANCE-04.sql"
 RateValue = Annotated[Decimal, Field(ge=0, lt=1, max_digits=7, decimal_places=6)]
 MoneyValue = Annotated[Decimal, Field(ge=0, lt=10**14, max_digits=16, decimal_places=2)]
 
@@ -52,7 +53,11 @@ class SupplierProfile(ProfilePeriod):
 
 
 def finance_schema_available(conn):
-    return conn.execute("SELECT to_regclass('public.finance_tax_profiles') IS NOT NULL AS ready").fetchone()["ready"]
+    relations = conn.execute("""SELECT to_regclass('public.finance_tax_profiles') IS NOT NULL
+      AND to_regclass('public.schema_migrations') IS NOT NULL AS ready""").fetchone()
+    if not relations or not relations["ready"]:
+        return False
+    return conn.execute("SELECT 1 FROM public.schema_migrations WHERE version=%s", (FINANCE_VERSION,)).fetchone() is not None
 
 
 def get_profile_history(conn, scope):

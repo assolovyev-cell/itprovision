@@ -314,7 +314,8 @@ class MappedPriceAdapter:
         self.profile = ImportProfile.model_validate(profile)
         self.profile_code = self.profile.version
         self.full_snapshot = self.profile.snapshot
-        self.path = Path(folder) / self.profile.file_name
+        self.source_filename = self.profile.file_name
+        self.path = Path(folder) / self.source_filename
         self.city = city
         self.batch = None
 
@@ -332,6 +333,7 @@ class MappedPriceAdapter:
             if batch.issue_count:
                 raise InputError("preview_rejected")
             self.batch = batch
+            self.source_sha256 = sha256(raw).hexdigest()
             self.observed_at = datetime.fromtimestamp(before.st_mtime, timezone.utc)
         return self.batch
 
@@ -347,4 +349,5 @@ class MappedPriceAdapter:
         return tuple(self._checked_batch().content[key] for key in external_product_ids)
 
     def source_evidence(self, external_product_id):
-        return self._checked_batch().evidence[external_product_id]
+        evidence = self._checked_batch().evidence[external_product_id]
+        return evidence | {"snapshot_sha256": self.source_sha256, "observed_at": self.observed_at.isoformat()}

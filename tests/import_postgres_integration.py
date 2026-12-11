@@ -39,7 +39,7 @@ class ImportPostgresIntegration(unittest.TestCase):
             def state():
                 with connect() as conn:
                     rows = conn.execute("""SELECT p.external_id, p.vat_percent, p.units,
-                      p.source_payload, o.available_for_order, st.quantity, price.currency,
+                      p.source_payload, o.available_for_order, o.last_seen_at, st.quantity, price.currency,
                       price.amount
                       FROM supplier_products p JOIN supplier_offers o ON o.supplier_product_id=p.id
                       JOIN supplier_offer_stocks st ON st.offer_id=o.id
@@ -53,6 +53,8 @@ class ImportPostgresIntegration(unittest.TestCase):
             self.assertEqual(perform(HEADER + ROW + b)["offers"], 2)
             original = state()
             self.assertEqual(original["A"]["quantity"], Decimal("2.5"))
+            self.assertEqual(perform(HEADER + ROW + b)["offers"], 2)
+            self.assertEqual(state(), original)
             self.assertEqual(original["A"]["currency"], "USD")
             self.assertEqual(original["A"]["vat_percent"], Decimal("20"))
             self.assertTrue(original["A"]["source_payload"]["import_v1"][city]["prices"]["order"]["vat_included"])
@@ -70,3 +72,6 @@ class ImportPostgresIntegration(unittest.TestCase):
             perform(HEADER + b + c)
             self.assertFalse(state()["A"]["available_for_order"])
             self.assertIsNone(state()["B"]["available_for_order"])
+            with self.assertRaisesRegex(ValueError, "старше"):
+                perform(HEADER + ROW + b)
+            self.assertFalse(state()["A"]["available_for_order"])

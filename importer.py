@@ -73,6 +73,17 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
         if (getattr(adapter, "adapter_code", None) == "file_price"
                 and supplier["config"].get("import_profile") != (config or {}).get("import_profile")):
             raise ValueError("Профиль импорта изменился после получения задания")
+        source_digest = getattr(adapter, "source_sha256", None)
+        first_snapshot = False
+        if source_digest is not None:
+            previous = conn.execute("""SELECT report->>'source_observed_at' AS observed_at
+              FROM price_file_imports WHERE supplier_id=%s AND file_sha256=%s
+                AND report->>'shipment_city'=%s AND report ? 'source_observed_at'
+              ORDER BY id LIMIT 1""", (sid, source_digest, shipment_city)).fetchone()
+            if previous:
+                observed_at = datetime.fromisoformat(previous["observed_at"])
+            else:
+                first_snapshot = True
         # Supplier upsert holds the row lock until commit. Compare after acquiring it,
         # so an older fetch finishing late cannot replace a newer snapshot.
         latest = conn.execute("""SELECT MAX(o.last_seen_at) AS observed_at FROM supplier_offers o
@@ -117,7 +128,7 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                     conn.execute("""UPDATE supplier_products SET source_payload=jsonb_set(
                       source_payload, '{import_v1}',
                       COALESCE(source_payload->'import_v1','{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb))
-                      WHERE id=%s""", (shipment_city, jsonb(source_evidence(p.external_id)), prod["id"]))
+                      WHERE id=%s""", (shipment_city, jsonb(source_evidence(p.external_id) | {"observed_at": observed_at.isoformat()}), prod["id"]))
                     conn.execute("""INSERT INTO supplier_product_content(supplier_product_id,properties)
                       VALUES (%s,%s) ON CONFLICT(supplier_product_id) DO UPDATE SET
                       properties=EXCLUDED.properties,updated_at=now()""",
@@ -179,6 +190,13 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                   FROM supplier_products p WHERE p.id=o.supplier_product_id AND p.supplier_id=%s
                   AND o.shipment_city=%s AND o.id <> ALL(%s::bigint[])""",
                   (observed_at, sid, shipment_city, imported_ids))
+            if first_snapshot:
+                conn.execute("""INSERT INTO price_file_imports
+                  (supplier_id,profile_code,file_name,file_sha256,rows_total,rows_used,status,report)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                  (sid, adapter.profile_code, adapter.source_filename, source_digest, len(offers), len(offers),
+                   "success" if full_snapshot else "partial",
+                   jsonb({"source_observed_at": observed_at.isoformat(), "shipment_city": shipment_city})))
             conn.execute("""UPDATE supplier_sync_runs SET status='success',finished_at=now(),categories_count=%s,
               products_count=%s,offers_count=%s,is_complete=%s WHERE id=%s""",
               (len(categories),len({o.external_product_id for o in offers}),len(offers),full_snapshot,run_id))

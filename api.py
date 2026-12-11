@@ -457,6 +457,23 @@ def finance_preview(master_id: int, payload: FinancialPreview,
             "offer_id": decision["candidate"].offer_id if decision else None, "offers": offers}
 
 
+@app.get("/api/v1/products/{master_id}/fx-diagnostics", tags=["finance"])
+def fx_diagnostics(master_id: int, user: dict = Depends(require_admin), conn=Depends(get_conn)):
+    from finance_pricing import financial_decision
+    from pricing import _load_candidates
+    if not conn.execute("SELECT id FROM master_products WHERE id=%s", (master_id,)).fetchone():
+        raise ApiError("product_not_found", "Товар не найден", status=404)
+    now = datetime.now(timezone.utc)
+    _, meta = _load_candidates(conn, master_id, now)
+    _, evidence = financial_decision(conn, master_id, meta, now)
+    return {"master_id": master_id, "market_admission": "NOT_CONFIRMED",
+            "currency_price_release": False,
+            "offers": [{"offer_id": row["offer_id"], "original_price": row.get("original_price"),
+                        "fx_reference": row.get("fx_reference"),
+                        "source_snapshot": row.get("source_snapshot"), "blocks": row["blocks"]}
+                       for row in evidence]}
+
+
 @app.get("/api/v1/suppliers", tags=["suppliers"])
 def list_suppliers(limit: int | None = Query(default=None, ge=1, le=api_core.MAX_PAGE_SIZE),
                    offset: int | None = Query(default=None, ge=0),
