@@ -127,7 +127,16 @@ def calculate_retail_price(cost, rule, *, must_keep_rrc=False, rrp=None):
     elif mode == "floor":
         n = target // 1
     else:
-        n = (target + Fraction(1, 2)) // 1
+        # ROUND_HALF_EVEN: exact ties select the even step index.
+        # Fraction arithmetic avoids Decimal context and binary-float drift.
+        quotient = target.numerator // target.denominator
+        remainder = target - quotient
+        if remainder < Fraction(1, 2):
+            n = quotient
+        elif remainder > Fraction(1, 2):
+            n = quotient + 1
+        else:
+            n = quotient if quotient % 2 == 0 else quotient + 1
     result = min(hi, max(lo, n)) * grid
     cents = result * 100
     if not (lower <= result <= upper and result > 0 and cents.denominator == 1 and (result / step).denominator == 1 and result * (1 - margin / 100) >= c):
