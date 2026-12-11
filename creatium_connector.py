@@ -11,8 +11,8 @@ from typing import Any
 
 from public_properties import project_properties, render_specs
 
-from pricing import (_freshness_hours, _observed_fresh, _load_candidates, _commercial_choice,
-                     _commercial_snapshot, _native_rub, AVAILABLE_STOCK_SQL)
+from pricing import (_freshness_hours, _observed_fresh, _load_candidates, financial_snapshot, AVAILABLE_STOCK_SQL)
+from finance_pricing import financial_decision
 
 DATASETS = {"products", "categories", "product_properties"}
 try:
@@ -149,17 +149,15 @@ _RETAIL_SQL = """SELECT pp.master_product_id,pp.selected_offer_id,pp.retail_pric
 def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: datetime, retail_prices=None):
     if not rows: return None
     fallback = _request_offer(rows)
-    # Conservative temporary boundary of this candidate: source currency/rate
-    # is not persisted for file_price. Do not bypass an unverified FX exposure.
-    if currency.upper() != "RUB" or any(r.get("adapter_code") != "ocs" for r in rows):
+    if currency.upper() != "RUB":
         return fallback
-    _, meta = _load_candidates(conn,master_id,now)
+    _, meta = _load_candidates(conn, master_id, now)
     eligible = {r["offer_id"]:r for r in rows}
-    group = [(r,c) for r,c in meta if c.offer_id in eligible and c.currency == "RUB"
-             and c.stock_fresh and (c.qualitative_stock or c.stock_quantity is not None and c.stock_quantity > 0) and _native_rub(r,c)]
-    if {c.offer_id for _,c in group} != set(eligible):
+    group = [(r,c) for r,c in meta if c.offer_id in eligible and c.currency == "RUB" and c.stock_fresh]
+    if {c.offer_id for _,c in group} != set(eligible) or any(
+            c.offer_id in eligible and c.currency != "RUB" for _,c in meta):
         return fallback
-    decision = _commercial_choice(conn,master_id,group,"RUB",now)
+    decision, _ = financial_decision(conn, master_id, group, now, all_required=True)
     if not decision: return fallback
     chosen = decision["candidate"]
     selected = {**eligible[chosen.offer_id], "procurement_price":chosen.procurement_price,
@@ -175,7 +173,7 @@ def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: da
     if not isinstance(record,dict): return selected
     explanation=record.get("explanation") or {}
     if (isinstance(explanation,dict)
-        and explanation.get("commercial_snapshot_v1") == _commercial_snapshot(decision["row"],chosen,decision["rule"])
+        and explanation.get("financial_snapshot_v2") == financial_snapshot(decision)
         and record.get("rule_id") == decision["rule"]["id"]
         and record.get("procurement_price") == chosen.procurement_price
         and record.get("retail_price") == decision["retail"] == record.get("calculation_retail_price")):

@@ -18,7 +18,7 @@ MIGRATION_LOCK_TIMEOUT = "10s"
 MIGRATION_STATEMENT_TIMEOUT = "60s"
 
 
-def connect(*, purpose=None, read_only=False):
+def connect(*, purpose=None, read_only=False, repeatable_read=False):
     purpose = purpose or os.getenv("ITPROVISION_DB_PURPOSE", "runtime")
     dsn = database_dsn(purpose=purpose)
     database, user = database_target(purpose=purpose)
@@ -29,6 +29,8 @@ def connect(*, purpose=None, read_only=False):
     except psycopg.Error:
         raise RuntimeError("PostgreSQL: не удалось подключиться к разрешённой цели") from None
     try:
+        if repeatable_read:
+            conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         if read_only:
             conn.read_only = True
         identity = conn.execute(

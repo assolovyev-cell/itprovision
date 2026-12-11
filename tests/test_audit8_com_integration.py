@@ -1,5 +1,7 @@
 """COM-04–06 slice: direct RUB, current-price proof and fail-closed publication."""
 import unittest
+from contextlib import contextmanager
+from finance_pricing import financial_decision
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal as D
 from unittest.mock import patch
@@ -22,6 +24,16 @@ class Rows:
     def __init__(self,rows): self.rows=rows
     def execute(self,*a): return self
     def fetchall(self): return [dict(r) for r in self.rows]
+
+@contextmanager
+def finance_test_profiles():
+    company = {"version": "test", "treatment": {"output_vat_rate":"0", "profit_tax_rate":"0.25"}}
+    supplier = {"version": "test", "treatment": {"input_vat_rate":"0.20",
+        "price_includes_vat":True,"input_vat_recoverable":False}}
+    with patch("finance_pricing.finance_schema_available", return_value=True), patch(
+            "finance_pricing.active_profile", side_effect=lambda _,scope,now: company if scope == "company" else supplier):
+        yield
+
 
 class CommercialIntegration(unittest.TestCase):
     def test_fresh_price_list_survives_stale_order(self):
@@ -51,7 +63,7 @@ class CommercialIntegration(unittest.TestCase):
         self.assertFalse(cc._fresh(raw(stock_observed_at=NOW+timedelta(seconds=1)),NOW))
     def test_legacy_price_without_proof_not_active(self):
         row=raw(cost='200')
-        with patch.object(p,'_rule_for',return_value=RULE):
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=RULE):
             result=cc._select_offer(Rows([row]),7,[row],'RUB',NOW,retail_prices={1:D(110)})
         self.assertIsNone(result['retail_price']);self.assertEqual(result['price_status'],'request')
     def test_next_commercially_valid_offer(self):
@@ -68,20 +80,20 @@ class CommercialIntegration(unittest.TestCase):
         self.assertEqual(decision['candidate'].offer_id,1);self.assertIsNone(decision['retail'])
     def test_verified_price_and_changed_inputs(self):
         row=raw();_,meta=p._load_candidates(Rows([row]),7,NOW)
-        with patch.object(p,'_rule_for',return_value=RULE):
-            d=p._commercial_choice(None,7,meta,'RUB',NOW)
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=RULE):
+            d,_=financial_decision(None,7,meta,NOW)
             record=dict(retail_price=d['retail'],calculation_retail_price=d['retail'],procurement_price=D(100),rule_id=1,
-                explanation={'commercial_snapshot_v1':p._commercial_snapshot(d['row'],d['candidate'],d['rule'])})
+                explanation={'financial_snapshot_v2':p.financial_snapshot(d)})
             self.assertEqual(cc._select_offer(Rows([row]),7,[row],'RUB',NOW,retail_prices={1:record})['retail_price'],D(110))
             for changed in [raw(cost='200'),raw(vat_percent=D(22)),raw(price_observed_at=NOW),raw(must_keep_rrc=True,rrp=D(110),rrp_type='end_user',rrp_id=10,rrp_observed_at=NOW)]:
                 with self.subTest(changed=changed):
                     result=cc._select_offer(Rows([changed]),7,[changed],'RUB',NOW,retail_prices={1:record})
                     self.assertIsNone(result['retail_price'])
-        with patch.object(p,'_rule_for',return_value=dict(RULE,markup_percent=D(11))):
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=dict(RULE,markup_percent=D(11))):
             self.assertIsNone(cc._select_offer(Rows([row]),7,[row],'RUB',NOW,retail_prices={1:record})['retail_price'])
     def test_unknown_fx_blocks_numeric_even_with_direct_offer(self):
         row=raw();unknown=raw(2,'130',adapter_code='file_price')
-        with patch.object(p,'_rule_for',return_value=RULE):
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=RULE):
             result=cc._select_offer(Rows([row,unknown]),7,[row,unknown],'RUB',NOW,retail_prices={1:D(110)})
         self.assertIsNone(result['retail_price']);self.assertEqual(result['price_status'],'request')
 
@@ -103,26 +115,26 @@ class PricingWriteTests(unittest.TestCase):
     def run_fake(self, rows, rules):
         import sys,types
         candidates,meta=p._load_candidates(Rows(rows),7,NOW)
-        db=self.DB();module=types.SimpleNamespace(connect=lambda:db,jsonb=lambda x:x)
-        with patch.dict(sys.modules,{'db':module}),patch.object(p,'_load_candidates',return_value=(candidates,meta)),patch.object(p,'_rule_for',side_effect=rules):
+        db=self.DB();module=types.SimpleNamespace(connect=lambda **kwargs:db,jsonb=lambda x:x)
+        with finance_test_profiles(), patch.dict(sys.modules,{'db':module}),patch.object(p,'_load_candidates',return_value=(candidates,meta)),patch.object(p,'_rule_for',side_effect=rules):
             result=p.run_pricing(master_product_ids=[7],currency='RUB')
         return result,db
 
     def test_run_pricing_persists_next_commercial_offer(self):
         result,db=self.run_fake([raw(1,'100'),raw(2,'120')],lambda conn,mid,row,cur,now: dict(RULE,max_price=D(90)) if row['offer_id']==1 else RULE)
         self.assertEqual(result['calculated'],1)
-        self.assertEqual(db.calc[0][3],2)
-        self.assertEqual(db.calc[0][6],D(132))
-        self.assertIn('commercial_snapshot_v1',db.calc[0][-1])
+        self.assertEqual(db.calc[0][1],2)
+        self.assertEqual(db.calc[0][4],D(132))
+        self.assertIn('financial_snapshot_v2',db.calc[0][-1])
     def test_currency_scoped_run_does_not_invalidate_other_currency(self):
         result,db=self.run_fake([raw()],lambda *a:RULE)
         self.assertEqual(result['calculated'],1);self.assertEqual(db.updates,[])
     def test_calculation_proof_mismatch_fails_closed(self):
         row=raw();_,meta=p._load_candidates(Rows([row]),7,NOW)
-        with patch.object(p,'_rule_for',return_value=RULE):
-            d=p._commercial_choice(None,7,meta,'RUB',NOW)
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=RULE):
+            d,_=financial_decision(None,7,meta,NOW)
             record=dict(retail_price=D(110),calculation_retail_price=D(110),procurement_price=D(100),rule_id=1,
-                explanation={'commercial_snapshot_v1':p._commercial_snapshot(d['row'],d['candidate'],d['rule'])})
+                explanation={'financial_snapshot_v2':p.financial_snapshot(d)})
             for change in (dict(retail_price=D(111)),dict(calculation_retail_price=D(111)),dict(procurement_price=D(99)),dict(rule_id=2),dict(explanation={})):
                 with self.subTest(change=change):
                     self.assertIsNone(cc._select_offer(Rows([row]),7,[row],'RUB',NOW,retail_prices={1:dict(record,**change)})['retail_price'])

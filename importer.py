@@ -124,6 +124,16 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                       (prod["id"], jsonb([{"name": prop.name, "value": prop.value,
                        "type": prop.value_type, "unit": prop.unit, "description": prop.description}
                        for prop in content[p.external_id].properties])))
+                legacy_observation = getattr(adapter, "legacy_price_observation", None)
+                if legacy_observation:
+                    conn.execute("""UPDATE supplier_products SET source_payload=jsonb_set(
+                      source_payload, '{legacy_price_v1}',
+                      COALESCE(source_payload->'legacy_price_v1','{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb))
+                      WHERE id=%s""", (shipment_city, jsonb(legacy_observation(p.external_id)), prod["id"]))
+                # Do not let a previous profile's provenance qualify a later legacy import.
+                if not source_evidence:
+                    conn.execute("""UPDATE supplier_products SET source_payload=
+                      source_payload #- ARRAY['import_v1',%s::text] WHERE id=%s""", (shipment_city, prod["id"]))
                 offer_row = conn.execute("""
                   INSERT INTO supplier_offers(supplier_product_id,shipment_city,available_for_order,min_order_quantity,
                     multiplicity,must_keep_rrc,discount_b2b,last_seen_at)

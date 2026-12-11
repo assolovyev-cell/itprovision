@@ -132,7 +132,8 @@ class PublicationOfferSelectionTests(unittest.TestCase):
             {"offer_id":20,"supplier_id":2,"supplier_code":"high","supplier_priority":10,
              "reliability_score":0.7,"lead_time_days":4,"stock_quantity":2},
         ]
-        chosen=cc._select_offer(FakeConn(),77,rows,"RUB",__import__('datetime').datetime.now(__import__('datetime').timezone.utc))
+        with patch.object(cc, "_load_candidates", return_value=([], [])):
+            chosen=cc._select_offer(FakeConn(),77,rows,"RUB",__import__('datetime').datetime.now(__import__('datetime').timezone.utc))
         self.assertEqual(chosen["offer_id"],20)
         self.assertEqual(chosen["price_status"],"request")
         self.assertIsNone(chosen["retail_price"])
@@ -141,18 +142,18 @@ class PublicationOfferSelectionTests(unittest.TestCase):
     def test_multiple_suppliers_with_fresh_prices_use_shared_scoring(self):
         # Same scoring scenario as before; the stored retail amount now needs
         # an input snapshot. The test continues to require an active price.
-        from tests.test_audit8_com_integration import raw, Rows, NOW, RULE
+        from tests.test_audit8_com_integration import raw, Rows, NOW, RULE, finance_test_profiles
         import pricing as p
         from decimal import Decimal as D
         rows=[raw(31,'100',supplier_priority=10,reliability_score=D('.8'),lead_time_days=D(2),stock_quantity=D(2)),
               raw(32,'80',supplier_priority=50,reliability_score=D('.9'),lead_time_days=D(1),stock_quantity=D(5))]
         rule=dict(RULE,markup_percent=D(50))
         _,meta=p._load_candidates(Rows(rows),77,NOW)
-        with patch.object(p,'_rule_for',return_value=rule):
-            decision=p._commercial_choice(None,77,meta,'RUB',NOW)
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=rule):
+            decision,_=cc.financial_decision(None,77,meta,NOW)
             self.assertEqual(decision['candidate'].offer_id,32)
             record=dict(retail_price=D(120),calculation_retail_price=D(120),procurement_price=D(80),rule_id=1,
-                explanation={'commercial_snapshot_v1':p._commercial_snapshot(decision['row'],decision['candidate'],rule)})
+                explanation={'financial_snapshot_v2':p.financial_snapshot(decision)})
             selected=cc._select_offer(Rows(rows),77,rows,'RUB',NOW,retail_prices={32:record})
         self.assertEqual(selected["offer_id"],32)
         self.assertEqual(selected["price_status"],"active")
@@ -165,7 +166,8 @@ class PublicationOfferSelectionTests(unittest.TestCase):
                "reliability_score":0.9,"lead_time_days":1,"stock_quantity":3,
                "procurement_price":100,"currency":"RUB",
                "price_observed_at":now-timedelta(days=2),"freshness_policy":{}}]
-        selected=cc._select_offer(FakeConn(),77,rows,"RUB",now)
+        with patch.object(cc, "_load_candidates", return_value=([], [])):
+            selected=cc._select_offer(FakeConn(),77,rows,"RUB",now)
         self.assertEqual(selected["price_status"],"request")
 
 
@@ -221,14 +223,14 @@ class PublisherStockEligibilityTests(unittest.TestCase):
 
     def test_price_query_filters_stale_order_before_price_list_precedence(self):
         # Publisher delegates prices to the same current-price loader as Pricing.
-        from tests.test_audit8_com_integration import raw, Rows, NOW, RULE
+        from tests.test_audit8_com_integration import raw, Rows, NOW, RULE, finance_test_profiles
         from datetime import timedelta
         from decimal import Decimal as D
         import pricing as p
         stock=raw(10,'100')
         rows=[raw(10,'100',price_observed_at=NOW-timedelta(days=2)),
               raw(10,'123.45',procurement_price_type='price_list',price_id=11)]
-        with patch.object(p,'_rule_for',return_value=RULE):
+        with finance_test_profiles(), patch.object(p,'_rule_for',return_value=RULE):
             selected=cc._select_offer(Rows(rows),5,[stock],"RUB",NOW,retail_prices={})
         self.assertEqual(selected['procurement_price'],D('123.45'))
         self.assertEqual(selected['price_status'],'request')

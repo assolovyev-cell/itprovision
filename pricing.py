@@ -184,7 +184,9 @@ def _load_candidates(conn, master_id, now):
         r.id rrp_id, r.price_type rrp_type, r.amount rrp, r.observed_at rrp_observed_at,
         st.quantity stock_quantity, st.quantity_is_lower_bound, st.observed_at stock_observed_at,
         st.latest_at stock_latest_at, st.qualitative stock_qualitative,
-        sp.id supplier_product_id, sp.vat_percent
+        sp.id supplier_product_id, sp.vat_percent,
+        sp.source_payload->'import_v1'->o.shipment_city AS import_evidence,
+        sp.source_payload->'legacy_price_v1'->o.shipment_city AS legacy_price_evidence
       FROM supplier_products sp
       JOIN suppliers s ON s.id=sp.supplier_id AND s.is_active=TRUE
       JOIN supplier_offers o ON o.supplier_product_id=sp.id
@@ -306,64 +308,60 @@ def _commercial_snapshot(row, candidate, rule):
             'rule':{k:value(rule.get(k)) for k in keys}}
 
 
+def financial_snapshot(decision):
+    commercial = _commercial_snapshot(decision["row"], decision["candidate"], decision["rule"])
+    return {"version": 2, "commercial": commercial, "finance": decision["financial_report"]}
+
+
 def run_pricing(*, master_product_ids=None, currency=None):
-    """Calculate current price for linked products. Procurement data stays internal."""
+    """Persist only qualified RUB calculations; audit rejected inputs separately."""
     from db import connect, jsonb
-    now=datetime.now(timezone.utc)
-    summary={"calculated":0,"needs_update":0,"skipped":0}
-    with connect() as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        params=[]; where=""
-        if master_product_ids is not None:
-            where=" WHERE id = ANY(%s)"; params.append(list(master_product_ids))
-        products=conn.execute("SELECT id FROM master_products"+where+" ORDER BY id",params).fetchall()
-        for product in products:
-            mid=product["id"]
-            candidates, meta = _load_candidates(conn,mid,now)
+    from finance_pricing import financial_decision
+
+    now = datetime.now(timezone.utc)
+    summary = {"calculated": 0, "needs_update": 0, "skipped": 0}
+    with connect(repeatable_read=True) as conn:
+        params = [] if master_product_ids is None else [list(master_product_ids)]
+        where = "" if master_product_ids is None else " WHERE id=ANY(%s)"
+        for product in conn.execute("SELECT id FROM master_products" + where + " ORDER BY id", params).fetchall():
+            mid = product["id"]
+            candidates, meta = _load_candidates(conn, mid, now)
+            if currency and currency.upper() != "RUB":
+                meta = [(r, c) for r, c in meta if c.currency == currency.upper()]
+            decision, reports = financial_decision(conn, mid, meta, now) if meta else (None, [])
+            if currency and currency.upper() != "RUB":
+                decision = None
+            if decision:
+                chosen, rule, retail = (decision[k] for k in ("candidate", "rule", "retail"))
+                explanation = {"financial_snapshot_v2": financial_snapshot(decision), "offers": reports}
+                calc = conn.execute("""INSERT INTO pricing_calculations(master_product_id,currency,status,
+                  selected_offer_id,selected_supplier_id,procurement_price,retail_price,rule_id,score,score_breakdown,
+                  explanation) VALUES (%s,'RUB','calculated',%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                  (mid, chosen.offer_id, chosen.supplier_id, chosen.procurement_price, retail, rule["id"],
+                   decision["score"], jsonb({k: str(v) for k,v in decision["parts"].items()}), jsonb(explanation))).fetchone()
+                conn.execute("""INSERT INTO master_product_prices(master_product_id,currency,retail_price,status,
+                  selected_offer_id,selected_supplier_id,calculation_id,calculated_at)
+                  VALUES (%s,'RUB',%s,'active',%s,%s,%s,now()) ON CONFLICT(master_product_id,currency) DO UPDATE SET
+                  retail_price=EXCLUDED.retail_price,status='active',selected_offer_id=EXCLUDED.selected_offer_id,
+                  selected_supplier_id=EXCLUDED.selected_supplier_id,calculation_id=EXCLUDED.calculation_id,
+                  calculated_at=now()""", (mid, retail, chosen.offer_id, chosen.supplier_id, calc["id"]))
+                conn.execute("""INSERT INTO master_product_price_history(master_product_id,currency,retail_price,status,calculation_id)
+                  VALUES (%s,'RUB',%s,'active',%s)""", (mid, retail, calc["id"]))
+                summary["calculated"] += 1
+            existing = conn.execute("SELECT currency FROM master_product_prices WHERE master_product_id=%s", (mid,)).fetchall()
+            stale = {r["currency"].strip() for r in existing}
             if currency:
-                candidates=[c for c in candidates if c.currency==currency.upper()]
-                meta=[m for m in meta if m[1].currency==currency.upper()]
-            # Never compare procurement amounts across currencies.
-            currencies=sorted({c.currency for c in candidates})
-            for cur in currencies:
-                decision = _commercial_choice(conn,mid,meta,cur,now)
-                chosen_score,parts,chosen,row,rule,retail = (decision[k] for k in ('score','parts','candidate','row','rule','retail'))
-                if retail is not None:
-                    status="calculated"; explanation={"rule_id":rule["id"],
-                      "rule_scope":rule["scope_type"],"procurement_price_type":row["procurement_price_type"],
-                      "must_keep_rrc":chosen.must_keep_rrc,"rrp_floor":str(chosen.rrp) if chosen.rrp is not None else None,
-                      "rounding_mode":rule.get("rounding_mode","ceil"),"rounding_step":str(rule.get("rounding_step",1)),
-                      "selection":"first commercially valid offer in eligible ranking",
-                      "score_components":{k:str(v) for k,v in parts.items()}}
-                    if _native_rub(row,chosen):
-                        explanation["commercial_snapshot_v1"] = _commercial_snapshot(row,chosen,rule)
-                else:
-                    status="needs_update"; explanation={"reason":decision["reason"],"must_keep_rrc":chosen.must_keep_rrc}
-                calc=conn.execute("""INSERT INTO pricing_calculations(master_product_id,currency,status,selected_offer_id,
-                  selected_supplier_id,procurement_price,retail_price,rule_id,score,score_breakdown,explanation)
-                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-                  (mid,cur,status,chosen.offer_id,chosen.supplier_id,chosen.procurement_price,retail,
-                   rule["id"] if rule else None,chosen_score,jsonb({k:str(v) for k,v in parts.items()}),jsonb(explanation))).fetchone()
-                if status=="calculated":
-                    conn.execute("""INSERT INTO master_product_prices(master_product_id,currency,retail_price,status,
-                      selected_offer_id,selected_supplier_id,calculation_id,calculated_at)
-                      VALUES (%s,%s,%s,'active',%s,%s,%s,now()) ON CONFLICT(master_product_id,currency) DO UPDATE SET
-                      retail_price=EXCLUDED.retail_price,status='active',selected_offer_id=EXCLUDED.selected_offer_id,
-                      selected_supplier_id=EXCLUDED.selected_supplier_id,calculation_id=EXCLUDED.calculation_id,calculated_at=now()""",
-                      (mid,cur,retail,chosen.offer_id,chosen.supplier_id,calc["id"]))
-                    conn.execute("INSERT INTO master_product_price_history(master_product_id,currency,retail_price,status,calculation_id) VALUES (%s,%s,%s,'active',%s)", (mid,cur,retail,calc["id"]))
-                    summary["calculated"]+=1
-                else:
-                    conn.execute("UPDATE master_product_prices SET status='needs_update',calculated_at=now() WHERE master_product_id=%s AND currency=%s",(mid,cur))
-                    summary["needs_update"]+=1
-            # Any previously published currency without a fresh eligible offer is stale.
-            existing=conn.execute("SELECT currency FROM master_product_prices WHERE master_product_id=%s",(mid,)).fetchall()
-            for item in existing:
-                existing_currency=item["currency"].strip()
-                if (not currency or existing_currency == currency.upper()) and existing_currency not in currencies:
-                    conn.execute("UPDATE master_product_prices SET status='needs_update',calculated_at=now() WHERE master_product_id=%s AND currency=%s",(mid,existing_currency))
-                    conn.execute("INSERT INTO pricing_calculations(master_product_id,currency,status,explanation) VALUES (%s,%s,'needs_update',%s)",
-                      (mid,existing_currency,jsonb({"reason":"no_fresh_valid_supplier_offer_for_currency","previous_retail_price_preserved":True})))
-                    summary["needs_update"]+=1
-            if not currencies: summary["skipped"]+=1
+                stale &= {currency.upper()}
+            if decision:
+                stale.discard("RUB")
+            for code in sorted(stale):
+                conn.execute("""UPDATE master_product_prices SET status='needs_update',calculated_at=now()
+                  WHERE master_product_id=%s AND currency=%s""", (mid, code))
+            if not decision and (reports or stale):
+                conn.execute("""INSERT INTO pricing_calculations(master_product_id,currency,status,explanation)
+                  VALUES (%s,%s,'needs_update',%s)""", (mid, currency.upper() if currency else "RUB",
+                  jsonb({"reason": "no_qualified_financial_offer", "offers": reports})))
+                summary["needs_update"] += 1
+            elif not candidates:
+                summary["skipped"] += 1
     return summary
