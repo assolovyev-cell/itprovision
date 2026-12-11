@@ -62,6 +62,11 @@ def calculate_profitability(
     в закупочную цену и признан возмещаемым. Неизвестный VAT treatment
     отклоняется, чтобы не создавать ложную точность.
     """
+    if not isinstance(procurement_price_includes_vat, bool):
+        raise ValueError("Признак включения НДС в закупочную цену должен быть bool")
+    if input_vat_recoverable is not None and not isinstance(input_vat_recoverable, bool):
+        raise ValueError("Признак возмещения входного НДС должен быть bool или None")
+
     selling = _decimal(selling_price_incl_vat, "selling_price_incl_vat")
     output_rate = _decimal(output_vat_rate, "output_vat_rate")
     procurement = _decimal(procurement_price, "procurement_price")
