@@ -58,6 +58,24 @@ class ProfitabilityTests(unittest.TestCase):
                 input_vat_recoverable=True,
             )
 
+    def test_nonrecoverable_input_vat_does_not_require_rate_for_cost_basis(self):
+        result = self.base(
+            procurement_price=D("854.00"),
+            procurement_price_includes_vat=True,
+            input_vat_rate=None,
+            input_vat_recoverable=False,
+        )
+        self.assertEqual(result.procurement_cost_for_profit, D("854.00"))
+
+    def test_unknown_recovery_status_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "Неизвестен статус возмещения"):
+            self.base(
+                procurement_price=D("854.00"),
+                procurement_price_includes_vat=True,
+                input_vat_rate=D("0.22"),
+                input_vat_recoverable=None,
+            )
+
     def test_loss_does_not_create_negative_estimated_profit_tax(self):
         result = self.base(procurement_price=D("1200.00"))
         self.assertEqual(result.profit_before_tax, D("-200.00"))
