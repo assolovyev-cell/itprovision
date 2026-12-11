@@ -62,35 +62,36 @@ def parse_decimal(value) -> Optional[Decimal]:
     text = clean_text(value)
     if not text:
         return None
-    negative = text.startswith("-")
-    text = re.sub(r"[^0-9,.]", "", text)
-    if not text:
+    if not re.fullmatch(r"[+-]?[0-9][0-9 ,.]*", text) or text[-1] in ",.":
         return None
+    if " " in text and not re.fullmatch(r"[+-]?[0-9]{1,3}( [0-9]{3})+([,.][0-9]+)?", text):
+        return None
+    text = text.replace(" ", "")
     if "," in text and "." in text:
-        if text.rfind(",") > text.rfind("."):
-            text = text.replace(".", "").replace(",", ".")
-        else:
-            text = text.replace(",", "")
+        decimal = "," if text.rfind(",") > text.rfind(".") else "."
+        thousands = "." if decimal == "," else ","
+        head, _, fraction = text.rpartition(decimal)
+        if not re.fullmatch(rf"[+-]?[0-9]{{1,3}}(?:{re.escape(thousands)}[0-9]{{3}})+", head):
+            return None
+        text = f"{head.replace(thousands, '')}.{fraction}"
     elif "," in text:
         head, _, tail = text.rpartition(",")
-        # 1-2 цифры после запятой — дробная часть; 3 цифры — разделитель тысяч;
-        # 4 и больше — дробная часть (курсы валют вида 85,1293).
-        text = f"{head}.{tail}" if len(tail) != 3 else head + tail
+        if re.fullmatch(r"[+-]?[0-9]{1,3}(,[0-9]{3})+", text):
+            text = text.replace(",", "")
+        elif "," not in head:
+            text = f"{head}.{tail}"
+        else:
+            return None
     try:
         number = Decimal(text)
     except InvalidOperation:
         return None
-    return -number if negative else number
+    return number
 
 
 def parse_int(value) -> Optional[int]:
     number = parse_decimal(value)
-    if number is None:
-        return None
-    try:
-        return int(number.to_integral_value())
-    except (InvalidOperation, ValueError):
-        return None
+    return int(number) if number is not None and number == number.to_integral_value() else None
 
 
 def parse_money(value) -> Optional[tuple[Decimal, str]]:
@@ -98,7 +99,7 @@ def parse_money(value) -> Optional[tuple[Decimal, str]]:
     text = clean_text(value)
     if not text:
         return None
-    match = re.match(r"^(?P<num>[0-9\s.,+-]+?)\s*(?P<cur>[A-Za-zА-Яа-я]{3}|[$€₽])?$", text)
+    match = re.match(r"^(?P<num>[0-9\s.,+-]+?)\s*(?P<cur>[A-Za-zА-Яа-я]{3,4}\.?|[$€₽])?$", text)
     if not match:
         return None
     amount = parse_decimal(match.group("num"))
@@ -158,7 +159,7 @@ def normalize_availability(value) -> str:
     if text in AVAILABILITY:
         return AVAILABILITY[text]
     number = parse_int(text)
-    if number is not None:
+    if number is not None and number >= 0:
         return "in_stock" if number > 0 else "out_of_stock"
     return "unknown"
 

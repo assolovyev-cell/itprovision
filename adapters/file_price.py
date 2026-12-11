@@ -1,6 +1,6 @@
 """Адаптер поставщика «прайс-файл» (релиз 0.7.0, ADR-020).
 
-Адаптер реализует тот же контракт `SupplierAdapter`, что и HTTP-а��аптер OCS,
+Адаптер реализует тот же контракт `SupplierAdapter`, что и HTTP-адаптер OCS,
 поэтому файловый поставщик проходит через тот же конвейер: очередь → Worker →
 импорт → сопоставление → расчёт цен.
 
@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 from decimal import Decimal
 from typing import Optional
@@ -51,18 +52,33 @@ class FilePriceAdapter:
             allow_network=bool(self.config.get("allow_network", True)))
         self._records = None
         self._file_name = ""
+        self.observed_at = None
+        self._file_sha256 = None
 
     # --- данные источника ---
     def records(self):
         if self._records is None:
             path = self.source.find_file()
             self._file_name = path.name
-            self._records = self.source.records(self.report)
+            before = path.stat()
+            digest = self._digest(path)
+            records = self.source.records(self.report, path=path)
+            after = path.stat()
+            identity = ("st_dev", "st_ino", "st_size", "st_mtime_ns")
+            if any(getattr(before, field) != getattr(after, field) for field in identity) or digest != self._digest(path):
+                raise ValueError("Прайс изменился во время чтения")
+            self.observed_at = datetime.fromtimestamp(before.st_mtime, timezone.utc)
+            self._file_sha256 = digest
+            self._records = records
         return self._records
 
     def file_digest(self) -> str:
         """SHA-256 файла прайса — чтобы журнал разбора знал, какой файл читался."""
-        path = self.source.find_file()
+        self.records()
+        return self._file_sha256
+
+    @staticmethod
+    def _digest(path) -> str:
         digest = hashlib.sha256()
         with path.open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -87,7 +103,13 @@ class FilePriceAdapter:
     def get_offers(self, category_ids, shipment_city, **options) -> tuple:
         city = str(shipment_city or self.shipment_city)
         categories = {category.external_id: category for category in self.get_categories()}
-        allowed = set(category_ids or ())
+        requested = set(category_ids or ())
+        # Files can assign products directly to ancestors of requested leaves.
+        allowed = requested | {
+            _category_id(category.path[:depth])
+            for key, category in categories.items() if key in requested
+            for depth in range(1, len(category.path))
+        }
         offers: list = []
         for record in self.records():
             path = tuple(part for part in record.category_path if part) or ("Прочее",)
@@ -113,7 +135,7 @@ class FilePriceAdapter:
             stocks: list = []
             for location_id, quantity, description, arrival_date in record.stocks:
                 stocks.append(SupplierStock(location_id, "warehouse", description,
-                                           quantity, can_reserve=None,
+                                           quantity, can_reserve=False if location_id == "transit" or location_id.endswith(("-reserve", "-transit")) else None,
                                            arrival_date=arrival_date))
             product = SupplierProduct(
                 self.supplier_code, record.external_id, record.mpn, record.brand,
@@ -126,7 +148,7 @@ class FilePriceAdapter:
             offers.append(SupplierOffer(
                 self.supplier_code, record.external_id, city, product,
                 tuple(prices), tuple(stocks),
-                record.availability == "in_stock",
+                {"in_stock": True, "unknown": None}.get(record.availability, False),
                 Decimal("1"), Decimal("1"), record.must_keep_rrc))
         return tuple(offers)
 

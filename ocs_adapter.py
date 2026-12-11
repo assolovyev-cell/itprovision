@@ -1,6 +1,9 @@
 """Преобразователь OCS B2B API в единый контракт ITProvision."""
 from __future__ import annotations
 from decimal import Decimal, InvalidOperation
+import re
+
+from normalizer import CURRENCY_ALIASES, clean_text
 from typing import Optional, Sequence
 from ocs_client import OcsClient, OcsError
 from supplier_contract import (CONTRACT_VERSION, SupplierCategory, SupplierContent,
@@ -71,7 +74,7 @@ class OcsAdapter:
             if not isinstance(catalog_path, (list, tuple)): raise OcsError(200, f"OCS: некорректный catalogPath у товара {external_id}")
             product = SupplierProduct(
                 supplier_code=SUPPLIER_CODE, external_id=external_id,
-                mpn=_optional_text(pr.get("partnumber")), brand=_optional_text(pr.get("producer")),
+                mpn=clean_text(pr.get("partnumber")) or None, brand=_optional_text(pr.get("producer")),
                 name=_optional_text(pr.get("itemname")), localized_name=_optional_text(pr.get("itemnamerus")),
                 product_name=_optional_text(pr.get("productname")), category_external_id=category_id,
                 condition=_optional_text(pr.get("condition")), warranty=_optional_text(pr.get("warranty")),
@@ -90,14 +93,23 @@ class OcsAdapter:
                 money = _lower_dict(price.get(api_key)); amount = _decimal(money.get("value"), f"price.{api_key}.value")
                 currency = _optional_text(money.get("currency"))
                 if amount is not None and not currency: raise OcsError(200, f"OCS: у цены {api_key} товара {external_id} отсутствует валюта")
-                prices.append(SupplierPrice(contract_key, amount, currency.upper() if currency else None))
+                if currency:
+                    value = currency.upper()
+                    currency = CURRENCY_ALIASES.get(value, value)
+                    if not re.fullmatch(r"[A-Z]{3}", currency):
+                        raise OcsError(200, f"OCS: некорректный код валюты цены {api_key}")
+                prices.append(SupplierPrice(contract_key, amount, currency))
             locations = item.get("locations") or ()
             if not isinstance(locations, (list, tuple)): raise OcsError(200, f"OCS: некорректный locations у товара {external_id}")
-            stock = []
+            stock, location_ids = [], set()
             for loc_raw in locations:
                 loc = _lower_dict(loc_raw); qty = _lower_dict(loc.get("quantity"))
+                location_id = _optional_text(loc.get("location"))
+                if not location_id or location_id in location_ids:
+                    raise OcsError(200, "OCS: отсутствующий или повторяющийся идентификатор склада")
+                location_ids.add(location_id)
                 stock.append(SupplierStock(
-                    location_id=_optional_text(loc.get("location")), location_type=_optional_text(loc.get("type")),
+                    location_id=location_id, location_type=_optional_text(loc.get("type")),
                     description=_optional_text(loc.get("description")), quantity=_decimal(qty.get("value"), "locations.quantity.value"),
                     quantity_is_lower_bound=bool(_optional_bool(qty.get("isgreatthan"), "locations.quantity.isGreatThan")),
                     can_reserve=_optional_bool(loc.get("canreserve"), "locations.canReserve"),

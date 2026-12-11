@@ -95,7 +95,7 @@ def _eligible_offers_bulk(conn, master_ids: list[int], now: datetime):
           MIN(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS stock_observed_at,
           MAX(observed_at) FILTER (WHERE can_reserve IS DISTINCT FROM FALSE) AS stock_latest_at,
           BOOL_OR(can_reserve IS DISTINCT FROM FALSE AND quantity>0) AS can_reserve_ok
-        FROM supplier_offer_stocks WHERE offer_id=o.id
+        FROM supplier_offer_stocks WHERE offer_id=o.id AND observed_at>=o.last_seen_at
       ) st ON TRUE
       WHERE sp.master_product_id=ANY(%s) AND sp.is_active=TRUE
         AND o.available_for_order IS DISTINCT FROM FALSE
