@@ -1,10 +1,6 @@
 name: MVP supplier PostgreSQL acceptance
 on:
   pull_request:
-    branches: [development/acl-fix-2-mvp, feature/mvp-supplier-01, feature/mvp-stock-02, feature/mvp-import-03, feature/mvp-finance-04, feature/mvp-fx-05]
-    paths:
-      - '**.py'
-      - '.github/workflows/mvp-supplier-acceptance.yml'
 permissions:
   contents: read
 jobs:
@@ -60,6 +56,8 @@ jobs:
         env:
           ITPROVISION_FINANCE_DISPOSABLE_SCHEMA: 7dd3fdf5e9e3b604c04e6b6dab525a15ddb30cd381dc3e5dbfaa78d314bbae32
         run: python -m tests.install_finance_test_schema
+      - name: MVP HTTP smoke (RUB and stale FX)
+        run: python -m unittest -v tests.mvp_e2e_smoke
       - name: Finance integration acceptance
         run: python -m unittest -v tests.test_tax_calculator tests.test_finance_integration tests.finance_postgres_integration
       - name: Apply pinned FX candidate on disposable PostgreSQL
