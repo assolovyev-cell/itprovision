@@ -49,3 +49,72 @@ class FXCandidatePostgres(unittest.TestCase):
                                           (scope,)).fetchone()["generation"], 1)
             replayed = block_scope(conn, scope, 1, 1, "d"*64, "test-replay")
             self.assertFalse(replayed)
+
+    def test_worker_lost_lease_and_retry(self):
+        import subprocess
+        import sys
+
+        from fx_jobs import claim, finish, heartbeat, retry
+
+        require_test_target()
+        with connect(purpose="integration") as conn:
+            scope = conn.execute("""INSERT INTO fx.fx_scopes(scope_type,currency)
+              VALUES ('CURRENCY','EUR') RETURNING id""").fetchone()["id"]
+            policy = conn.execute("""INSERT INTO fx.fx_risk_policy_versions(scope_id,revision,digest,created_by)
+              VALUES (%s,1,%s,'ci') RETURNING id""", (scope, "e"*64)).fetchone()["id"]
+            conn.execute("INSERT INTO fx.fx_risk_states(scope_id,policy_id) VALUES (%s,%s)", (scope, policy))
+            conn.execute("""INSERT INTO fx.fx_jobs(scope_id,generation,job_type)
+              VALUES (%s,0,'FX_RECALCULATE')""", (scope,))
+        child_code = """
+from db import connect, require_test_target
+from fx_jobs import claim, heartbeat
+import time
+
+require_test_target()
+with connect(purpose="integration") as conn:
+    job = claim(conn, 60)
+    if not heartbeat(conn, job["id"], job["lease_token"], 60):
+        raise RuntimeError("FX heartbeat rejected")
+print("LEASE_COMMITTED", flush=True)
+time.sleep(60)
+"""
+        import tempfile
+        import time
+
+        with tempfile.TemporaryFile() as output:
+            with subprocess.Popen([sys.executable, "-c", child_code], stdout=output) as child:
+                try:
+                    deadline = time.monotonic() + 10
+                    while child.poll() is None and time.monotonic() < deadline:
+                        output.seek(0)
+                        if output.read() == b"LEASE_COMMITTED\n":
+                            break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("child did not commit its job lease")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(timeout=5)
+        with connect(purpose="integration") as conn:
+            first = conn.execute("""SELECT id,lease_token FROM fx.fx_jobs
+              WHERE scope_id=%s AND status='running'""", (scope,)).fetchone()
+            self.assertIsNotNone(first)
+        with connect(purpose="integration") as conn:
+            self.assertIsNone(claim(conn, 10))
+            conn.execute("UPDATE fx.fx_jobs SET lease_until=clock_timestamp() WHERE id=%s", (first["id"],))
+            second = claim(conn, 10)
+            self.assertEqual(second["attempts"], 2)
+            self.assertNotEqual(second["lease_token"], first["lease_token"])
+            self.assertFalse(heartbeat(conn, first["id"], first["lease_token"], 10))
+            self.assertFalse(finish(conn, first["id"], first["lease_token"]))
+            self.assertTrue(retry(conn, second["id"], second["lease_token"]))
+            self.assertIsNone(claim(conn, 10))
+            conn.execute("UPDATE fx.fx_jobs SET run_after=clock_timestamp() WHERE id=%s", (first["id"],))
+            third = claim(conn, 10)
+            self.assertEqual(third["attempts"], 3)
+            conn.execute("UPDATE fx.fx_risk_states SET generation=1 WHERE scope_id=%s", (scope,))
+            self.assertFalse(finish(conn, third["id"], third["lease_token"]))
+            self.assertTrue(retry(conn, third["id"], third["lease_token"]))
+            self.assertEqual(conn.execute("SELECT status FROM fx.fx_jobs WHERE id=%s",
+                                          (third["id"],)).fetchone()["status"], "failed")
