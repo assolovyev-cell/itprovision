@@ -239,6 +239,26 @@ class BatchPostgres(unittest.TestCase):
             conn.execute("UPDATE fx.supplier_fx_profiles SET enabled=false WHERE id=%s", (profile,))
         self.assertIsNone(stage_batch_price(master))
 
+    def test_p11_unproven_existing_history_does_not_authorize_context(self):
+        from importer import import_supplier
+        from tests.finance_postgres_integration import DomesticFinanceFeed
+
+        require_test_target()
+        feed = DomesticFinanceFeed()
+        import_supplier(feed,"Legacy test city")
+        run_matching()
+        with connect() as conn:
+            row = conn.execute("""SELECT p.master_product_id, o.id AS offer_id
+               FROM supplier_products p JOIN suppliers s ON s.id=p.supplier_id
+               JOIN supplier_offers o ON o.supplier_product_id=p.id WHERE s.code=%s""",
+               (feed.supplier_code,)).fetchone()
+            self.assertIsNotNone(row["master_product_id"])
+            self.assertIsNotNone(conn.execute("SELECT id FROM supplier_price_history WHERE offer_id=%s",
+                                              (row["offer_id"],)).fetchone())
+            self.assertIsNone(conn.execute("SELECT id FROM fx.fx_procurement_receipts WHERE offer_id=%s",
+                                            (row["offer_id"],)).fetchone())
+        self.assertIsNone(stage_batch_price(row["master_product_id"]))
+
     def test_nonowner_acl(self):
         require_test_target()
         dsn = os.environ["DATABASE_URL"]
