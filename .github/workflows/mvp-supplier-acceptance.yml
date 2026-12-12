@@ -129,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [worker, publisher]
+        suite: [worker, publisher, writer-1, writer-2]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -185,14 +185,29 @@ jobs:
           python -m migration_service --apply-fx-candidate
           psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON DATABASE itprovision_test FROM itprovision_test_runner'
 
+      - name: Provision isolated writer and reader
+        if: startsWith(matrix.suite, 'writer-')
+        env:
+          PGPASSWORD: ci_ephemeral_admin_only
+        run: |
+          set -euo pipefail
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE fx_proof_writer LOGIN NOINHERIT PASSWORD 'ci_writer_only';
+          CREATE ROLE fx_proof_reader LOGIN NOINHERIT PASSWORD 'ci_reader_only';
+          GRANT CONNECT ON DATABASE itprovision_test TO fx_proof_writer, fx_proof_reader;
+          SQL
       - name: Run isolated FX regression
         env:
           FX_SUITE: ${{ matrix.suite }}
+          FX_PROOF_WRITER_PASSWORD: ci_writer_only
+          FX_PROOF_READER_PASSWORD: ci_reader_only
+          ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
         run: |
           set -euo pipefail
           case "$FX_SUITE" in
             worker) python -m unittest -v tests.fx_candidate_postgres ;;
             publisher) python -m unittest -v tests.fx_publisher_postgres ;;
+            writer-1|writer-2) python -m tests.fx_trusted_writer_postgres -v ;;
             *) exit 1 ;;
           esac
 
