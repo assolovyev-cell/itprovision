@@ -13,7 +13,7 @@ def _db():
     from db import connect, jsonb
     return connect, jsonb
 
-ALGORITHM_VERSION = "0.4.0"
+ALGORITHM_VERSION = "0.4.1"
 AUTO_THRESHOLD = Decimal("0.98000")
 REVIEW_THRESHOLD = Decimal("0.85000")
 MIN_MARGIN = Decimal("0.03000")
@@ -65,27 +65,37 @@ def evaluate_candidate(source, candidate):
                 "brand_equal": brand_equal, "brand_conflict": brand_conflict,
                 "name_similarity": round(name_similarity, 5)}
 
-    if gtin_conflict:
-        return Decimal("0.90000"), features, "gtin_conflict_review"
     if gtin_equal:
         mpn_conflict = bool(s_mpn and c_mpn and s_mpn != c_mpn)
         features["mpn_conflict"] = mpn_conflict
         if brand_conflict or mpn_conflict:
             return Decimal("0.90000"), features, "gtin_exact_identifier_conflict_review"
         return Decimal("0.99500"), features, "gtin_exact"
+    score, method = _score_without_gtin(features, name_similarity)
+    if gtin_conflict and score >= REVIEW_THRESHOLD:
+        return Decimal("0.90000"), features, "gtin_conflict_review"
+    return score, features, method
+
+
+def _score_without_gtin(features, name_similarity):
+    """Прежние правила без GTIN; конфликт GTIN относится к правдоподобному кандидату."""
+    mpn_equal = features["mpn_equal"]
+    model_equal = features["model_equal"]
+    brand_equal = features["brand_equal"]
+    brand_conflict = features["brand_conflict"]
     if mpn_equal:
         if brand_conflict:
-            return Decimal("0.88000"), features, "mpn_exact_brand_conflict_review"
+            return Decimal("0.88000"), "mpn_exact_brand_conflict_review"
         if brand_equal:
-            return Decimal("0.99000"), features, "mpn_brand_exact"
-        return Decimal("0.90000"), features, "mpn_exact_brand_missing_review"
+            return Decimal("0.99000"), "mpn_brand_exact"
+        return Decimal("0.90000"), "mpn_exact_brand_missing_review"
     if model_equal and brand_equal:
-        return Decimal("0.98500"), features, "brand_model_exact"
+        return Decimal("0.98500"), "brand_model_exact"
     if brand_equal and name_similarity >= 0.92:
-        return Decimal("0.90000"), features, "brand_name_similarity_review"
+        return Decimal("0.90000"), "brand_name_similarity_review"
     if name_similarity >= 0.96:
-        return Decimal("0.85000"), features, "name_similarity_review"
-    return Decimal(str(round(min(0.84999, name_similarity * 0.84), 5))), features, "weak_similarity"
+        return Decimal("0.85000"), "name_similarity_review"
+    return Decimal(str(round(min(0.84999, name_similarity * 0.84), 5))), "weak_similarity"
 
 
 def _write_decision(conn, source_id, master_id, status, confidence, method, features, explanation, actor="system"):
