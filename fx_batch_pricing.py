@@ -12,31 +12,7 @@ def stage_batch_price(master_id):
     require_test_target()
     now = datetime.now(timezone.utc)
     with connect(purpose="integration", repeatable_read=True) as conn:
-        receipt_rows = conn.execute("""
-            SELECT r.*, c.legacy_price_id, s.digest AS batch_digest
-              FROM fx.fx_procurement_receipts r
-              JOIN fx.fx_batch_imports b ON b.run_id=r.sync_run_id
-              JOIN fx.fx_batch_sources s ON s.digest=b.digest AND s.accepted
-              JOIN fx.fx_offer_price_current c ON c.procurement_snapshot_id=r.procurement_snapshot_id
-                   AND c.generation=r.generation AND c.state='UNKNOWN'
-              JOIN fx.supplier_fx_profile_current ptr ON ptr.version_id=r.profile_version_id
-              JOIN fx.supplier_fx_profiles profile ON profile.id=ptr.profile_id AND profile.enabled
-              JOIN fx.supplier_fx_profile_versions version ON version.id=ptr.version_id
-              JOIN public.supplier_offers o ON o.id=r.offer_id
-              JOIN public.supplier_products p ON p.id=o.supplier_product_id
-              JOIN public.supplier_offer_prices live ON live.id=c.legacy_price_id
-             WHERE p.master_product_id=%s AND live.observed_at=r.observed_at
-               AND live.amount=round(r.raw_amount,6) AND live.currency='RUB'
-               AND r.observed_at<=%s AND r.observed_at>%s-make_interval(secs=>version.ttl_seconds)
-             ORDER BY r.offer_id,r.price_type
-             FOR SHARE OF c,ptr,profile,version,o,p,live,s
-        """, (master_id, now, now)).fetchall()
-        receipts = {r["legacy_price_id"]: r for r in receipt_rows}
-        _, meta = _load_candidates(conn, master_id, now)
-        selected = [(row | {"batch_raw_amount": receipts[row["price_id"]]["raw_amount"],
-                            "batch_receipt_digest": receipts[row["price_id"]]["batch_digest"]}, candidate)
-                    for row, candidate in meta if row["price_id"] in receipts and candidate.stock_fresh]
-        decision, reports = financial_decision(conn, master_id, selected, now)
+        decision, reports, receipts = load_batch_decision(conn, master_id, now, lock=True)
         if decision is None:
             return None
         parsed = financial_snapshot(decision)
@@ -59,6 +35,44 @@ def stage_batch_price(master_id):
               Decimal(report["costs"]["economic_procurement"]),decision["retail"],
               Decimal(report["profitability"]["commercial_margin_percent"]),rule.get("min_margin_percent") or Decimal(0),
               _digest(parsed),_digest(parsed["commercial"]["rule"]),_digest(report["tax_profiles"]),
-              _digest({"receipt":receipt["id"],"generation":receipt["generation"],
-                       "profile":receipt["profile_version_id"],"digest":receipt["batch_digest"]})))
+              batch_dependency_digest(receipt,decision["row"])))
         return context["id"]
+
+
+def load_batch_decision(conn, master_id, now, *, lock=False):
+    """Финансовый ввод получается из актуальных строк БД без метаданных вызывающей стороны."""
+    lock_clause = "FOR SHARE OF c,ptr,profile,version,o,p,live,s" if lock else ""
+    receipt_rows = conn.execute(f"""
+        SELECT r.*, c.legacy_price_id, s.digest AS batch_digest
+          FROM fx.fx_procurement_receipts r
+          JOIN fx.fx_batch_imports b ON b.run_id=r.sync_run_id
+          JOIN fx.fx_batch_sources s ON s.digest=b.digest AND s.accepted
+          JOIN fx.fx_offer_price_current c ON c.procurement_snapshot_id=r.procurement_snapshot_id
+               AND c.generation=r.generation AND c.state='UNKNOWN'
+          JOIN fx.supplier_fx_profile_current ptr ON ptr.version_id=r.profile_version_id
+          JOIN fx.supplier_fx_profiles profile ON profile.id=ptr.profile_id AND profile.enabled
+          JOIN fx.supplier_fx_profile_versions version ON version.id=ptr.version_id
+          JOIN public.supplier_offers o ON o.id=r.offer_id
+          JOIN public.supplier_products p ON p.id=o.supplier_product_id
+          JOIN public.supplier_offer_prices live ON live.id=c.legacy_price_id
+         WHERE p.master_product_id=%s AND live.observed_at=r.observed_at
+           AND live.amount=round(r.raw_amount,6) AND live.currency='RUB'
+           AND r.observed_at<=%s AND r.observed_at>%s-make_interval(secs=>version.ttl_seconds)
+         ORDER BY r.offer_id,r.price_type
+         FOR SHARE OF c,ptr,profile,version,o,p,live,s
+    """, (master_id, now, now)).fetchall()
+    receipts = {r["legacy_price_id"]: r for r in receipt_rows}
+    _, meta = _load_candidates(conn, master_id, now)
+    selected = [(row | {"batch_raw_amount": receipts[row["price_id"]]["raw_amount"],
+                        "batch_receipt_digest": receipts[row["price_id"]]["batch_digest"]}, candidate)
+                for row, candidate in meta if row["price_id"] in receipts and candidate.stock_fresh]
+    decision, reports = financial_decision(conn, master_id, selected, now)
+    return decision, reports, receipts
+
+
+def batch_dependency_digest(receipt, row):
+    stock_fields = ("stock_quantity","stock_observed_at","stock_latest_at","stock_qualitative",
+                    "quantity_is_lower_bound","reliability_score","supplier_priority")
+    return _digest({"receipt":receipt["id"],"generation":receipt["generation"],
+                    "profile":receipt["profile_version_id"],"digest":receipt["batch_digest"],
+                    "stock":{key:str(row.get(key)) for key in stock_fields}})

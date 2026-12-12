@@ -1,0 +1,201 @@
+"""Живое доказательство областей и атомарная активация в одноразовой PG16."""
+from datetime import datetime, timezone
+from decimal import Decimal
+import json
+
+from db import connect, require_test_target
+from fx_batch_pricing import batch_dependency_digest, load_batch_decision
+from fx_controls import FAMILIES, PolicyVersion, resolve_vector
+from fx_writer_context_candidate import _digest
+from pricing import financial_snapshot
+
+
+def scope_snapshot(conn, master_id, supplier_id, now, *, lock=False):
+    """PRODUCT участвует только как независимое состояние, не как override."""
+    # Один порядок блокировок и защита от фантомного добавления политик в тестовой активации.
+    if lock:
+        conn.execute("""LOCK TABLE fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+                      fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,
+                      fx.fx_poll_policy_current IN SHARE MODE""")
+    rows = conn.execute("""
+        SELECT s.id,s.scope_type,s.supplier_id,s.currency,st.state,st.generation,st.incident_epoch,
+               st.policy_id,cur.policy_id AS current_policy_id
+          FROM fx.fx_scopes s LEFT JOIN fx.fx_risk_states st ON st.scope_id=s.id
+          LEFT JOIN fx.fx_risk_policy_current cur ON cur.scope_id=s.id
+         WHERE s.scope_type='GLOBAL'
+            OR (s.scope_type='CURRENCY' AND s.currency='RUB')
+            OR (s.scope_type='SUPPLIER' AND s.supplier_id=%s)
+            OR (s.scope_type='SUPPLIER_CURRENCY' AND s.supplier_id=%s AND s.currency='RUB')
+            OR (s.scope_type='PRODUCT' AND s.master_product_id=%s)
+         ORDER BY s.id
+    """, (supplier_id,supplier_id,master_id)).fetchall()
+    # Консервативный барьер кандидата: отсутствие состояния нельзя считать NORMAL.
+    expected = {"GLOBAL","CURRENCY","SUPPLIER","SUPPLIER_CURRENCY","PRODUCT"}
+    if {r["scope_type"] for r in rows} != expected or any(
+        r["state"] != "NORMAL" or r["policy_id"] is None or r["policy_id"] != r["current_policy_id"] for r in rows
+    ):
+        return None
+    policy = policy_vector(conn, supplier_id, rows, lock=lock)
+    if policy is None:
+        return None
+    vector, members = policy
+    scopes = [(r["id"],r["generation"],r["incident_epoch"],r["policy_id"]) for r in rows]
+    return scopes, _digest({"resolved":vector.diagnostic_digest,"versions":members,"states":scopes})
+
+
+def policy_vector(conn, supplier_id, rows, *, lock=False):
+    """Фиксирует живые версии настроек, включая отсутствующие overrides."""
+    ids = {r["id"]:r for r in rows if r["scope_type"] != "PRODUCT"}
+    versions = []
+    members = []
+    # Имена таблиц заданы закрытым перечнем, никогда не поступают от вызывающего кода.
+    for family, table in (("risk","risk"),("recalculation","recalculation"),
+                          ("notification","notification"),("poll","poll")):
+        source = " AND v.source_kind=c.source_kind" if family == "poll" else ""
+        records = conn.execute(f"""
+            SELECT c.scope_id,v.id,v.revision,to_jsonb(v)::text AS payload
+              FROM fx.fx_{table}_policy_current c
+              JOIN fx.fx_{table}_policy_versions v ON v.id=c.policy_id AND v.scope_id=c.scope_id{source}
+             WHERE c.scope_id=ANY(%s) ORDER BY c.scope_id,v.id
+        """ + (" FOR SHARE OF v" if lock else ""), (list(ids),)).fetchall()
+        for rec in records:
+            scope = ids[rec["scope_id"]]
+            data = json.loads(rec["payload"],parse_float=Decimal)
+            actual_family = "poll."+data["source_kind"] if family == "poll" else family
+            values = {k:v for k,v in data.items() if k in FAMILIES[actual_family]}
+            versions.append(PolicyVersion(scope["supplier_id"], scope["currency"], actual_family,rec["revision"],values))
+            members.append((actual_family,rec["scope_id"],rec["id"],rec["revision"],data["digest"]))
+    try:
+        vector = resolve_vector(supplier_id,"RUB",versions)
+    except ValueError:
+        return None
+    return vector, members
+
+
+def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
+    decision, _, receipts = load_batch_decision(conn,master_id,now,lock=lock)
+    if decision is None:
+        return None
+    chosen = decision["candidate"]
+    receipt = receipts[decision["row"]["price_id"]]
+    record = conn.execute("""
+        SELECT ctx.input_digest,ctx.dependency_digest,ctx.rule_digest,ctx.tax_basis_digest,
+               ctx.procurement_snapshot_id,ctx.retail_price,pc.explanation,pc.retail_price AS calculated_price
+          FROM fx.fx_calculation_contexts ctx
+          JOIN public.pricing_calculations pc ON pc.id=ctx.calculation_id
+         WHERE ctx.calculation_id=%s AND ctx.master_product_id=%s AND ctx.sale_currency='RUB'
+           AND ctx.offer_id=%s AND ctx.supplier_id=%s AND pc.master_product_id=ctx.master_product_id
+           AND pc.selected_offer_id=ctx.offer_id AND pc.selected_supplier_id=ctx.supplier_id
+           AND pc.currency='RUB' AND pc.status='calculated'
+    """ + (" FOR SHARE OF ctx,pc" if lock else ""), (calculation_id,master_id,chosen.offer_id,chosen.supplier_id)).fetchone()
+    snapshot = financial_snapshot(decision)
+    if (record is None or record["procurement_snapshot_id"] != receipt["procurement_snapshot_id"]
+        or record["input_digest"] != _digest(snapshot) or record["rule_digest"] != _digest(snapshot["commercial"]["rule"])
+        or record["tax_basis_digest"] != _digest(decision["financial_report"]["tax_profiles"])
+        or record["dependency_digest"] != batch_dependency_digest(receipt,decision["row"])
+        or record["calculated_price"] != record["retail_price"] or record["retail_price"] != decision["retail"]
+        or record["explanation"].get("financial_snapshot_v2") != snapshot):
+        return None
+    scope = scope_snapshot(conn,master_id,chosen.supplier_id,now,lock=lock)
+    if scope is None:
+        return None
+    versions, policy_digest = scope
+    return chosen, decision["retail"], versions, _digest({"policy":policy_digest,"input":record["input_digest"],
+                                                          "procurement":record["dependency_digest"]})
+
+
+def activate_calculation(master_id, calculation_id):
+    """Транзакционный кандидат. Никаких переходов risk_state или выдачи разрешения."""
+    from creatium_connector import _eligible_offers, product_eligibility
+
+    require_test_target()
+    with connect(purpose="integration", repeatable_read=True) as conn:
+        conn.execute("SELECT id FROM fx.fx_publication_candidate WHERE id=1").fetchone()
+        # Берём до первого чтения также блокировку финансовых входов от
+        # конкурентного изменения. Консервативно для одноразового кандидата.
+        conn.execute("""LOCK TABLE fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+                     fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
+                     public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
+                     public.suppliers,public.master_categories,public.master_product_categories,
+                     public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE""")
+        conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
+        now = datetime.now(timezone.utc)
+        proof = _live_proof(conn,master_id,calculation_id,now,lock=True)
+        if proof is None:
+            return False
+        chosen, price, versions, digest = proof
+        # Проверки доступа товара применяются независимо от денежного доказательства.
+        eligibility_rows = _eligible_offers(conn,master_id,now)
+        allowed = {r["offer_id"] for r in eligibility_rows}
+        if _mixed_eligible(conn,master_id,eligibility_rows,now):
+            return False
+        if chosen.offer_id not in allowed:
+            return False
+        checks = product_eligibility(conn,master_id)
+        if not checks["eligible"]:
+            return False
+        inserted = conn.execute("""INSERT INTO fx.fx_calculation_states
+          (master_product_id,sale_currency,state,target_vector_digest,active_calculation_id)
+          VALUES (%s,'RUB','CURRENT',%s,%s) ON CONFLICT(master_product_id,sale_currency) DO UPDATE
+          SET state='CURRENT',target_vector_digest=excluded.target_vector_digest,
+              active_calculation_id=excluded.active_calculation_id,updated_at=now()
+          WHERE fx_calculation_states.active_calculation_id IS NULL
+          OR fx_calculation_states.active_calculation_id<excluded.active_calculation_id""",
+          (master_id,digest,calculation_id)).rowcount
+        if not inserted:
+            return False
+        for scope_id,generation,epoch,policy_id in versions:
+            conn.execute("""INSERT INTO fx.fx_context_scope_versions(calculation_id,scope_id,generation,incident_epoch,policy_id)
+              VALUES (%s,%s,%s,%s,%s)""", (calculation_id,scope_id,generation,epoch,policy_id))
+        conn.execute("""INSERT INTO public.master_product_prices(master_product_id,currency,retail_price,status,
+          selected_offer_id,selected_supplier_id,calculation_id,calculated_at)
+          VALUES (%s,'RUB',%s,'active',%s,%s,%s,now()) ON CONFLICT(master_product_id,currency) DO UPDATE SET
+          retail_price=excluded.retail_price,status='active',selected_offer_id=excluded.selected_offer_id,
+          selected_supplier_id=excluded.selected_supplier_id,calculation_id=excluded.calculation_id,calculated_at=now()""",
+          (master_id,price,chosen.offer_id,chosen.supplier_id,calculation_id))
+        conn.execute("""INSERT INTO public.master_product_price_history(master_product_id,currency,retail_price,status,calculation_id)
+          VALUES (%s,'RUB',%s,'active',%s)""", (master_id,price,calculation_id))
+        return True
+
+
+def _mixed_eligible(conn, master_id, offers, now):
+    from pricing import _load_candidates
+
+    ids = {row["offer_id"] for row in offers}
+    _, meta = _load_candidates(conn,master_id,now)
+    # Отдельный допуск смешанного товара требует доказуемой независимости.
+    return any(c.offer_id in ids and c.currency != "RUB" for _,c in meta)
+
+
+def read_activated_price(conn, master_id, offers, now, prices):
+    """Проверка заново в согласованном снимке запроса; нет записей или UPDATE."""
+    from psycopg.errors import InsufficientPrivilege, UndefinedTable
+
+    available = conn.execute("""SELECT has_schema_privilege('fx','USAGE') AS usable,
+      EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+               WHERE n.nspname='fx' AND c.relname='fx_publication_candidate') AS installed""").fetchone()
+    if not available or not available["usable"] or not available["installed"]:
+        return None
+    try:
+        # SAVEPOINT изолирует отказ ACL от выдачи остального каталога.
+        with conn.transaction():
+            state = conn.execute("""SELECT active_calculation_id,target_vector_digest FROM fx.fx_calculation_states
+               WHERE master_product_id=%s AND sale_currency='RUB' AND state='CURRENT'""", (master_id,)).fetchone()
+            if state is None or _mixed_eligible(conn,master_id,offers,now):
+                return None
+            calc = state["active_calculation_id"]
+            proof = _live_proof(conn,master_id,calc,now)
+            if proof is None:
+                return None
+            chosen, price, versions, digest = proof
+            actual = conn.execute("""SELECT scope_id,generation,incident_epoch,policy_id
+               FROM fx.fx_context_scope_versions WHERE calculation_id=%s ORDER BY scope_id""", (calc,)).fetchall()
+            if digest != state["target_vector_digest"] or [tuple(r.values()) for r in actual] != versions:
+                return None
+            active = (prices or {}).get(chosen.offer_id)
+            if (not active or active.get("calculation_id") != calc or active["retail_price"] != price):
+                return None
+            return next(({**row,"retail_price":price,"price_status":"active"} for row in offers
+                         if row["offer_id"]==chosen.offer_id), None)
+    except (InsufficientPrivilege, UndefinedTable):
+        return None
