@@ -127,10 +127,10 @@ DECLARE
  approved fx.fx_initial_approval%ROWTYPE;
 BEGIN
  IF session_user<>'fx_initial_service' THEN RAISE insufficient_privilege; END IF;
+ PERFORM 1 FROM fx.fx_risk_states WHERE scope_id=p_scope FOR UPDATE;
  LOCK TABLE fx.fx_risk_policy_current,fx.fx_recalculation_policy_current,
     fx.fx_notification_policy_current,fx.fx_poll_policy_current,
     fx.fx_risk_events,fx.fx_recovery_approvals,fx.fx_confirmed_anchors IN SHARE MODE;
- PERFORM 1 FROM fx.fx_risk_states WHERE scope_id=p_scope FOR UPDATE;
  PERFORM 1 FROM fx.fx_risk_policy_current WHERE scope_id=p_scope FOR SHARE;
  SELECT * INTO preview FROM fx.fx_initial_preview WHERE scope_id=p_scope;
  SELECT * INTO approved FROM fx.fx_initial_approval WHERE scope_id=p_scope;

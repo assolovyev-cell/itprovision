@@ -229,6 +229,8 @@ class InitialAdmissionPostgres(unittest.TestCase):
 
         def http_price(price, status):
             def reader(**kwargs):
+                if not kwargs.get("repeatable_read"):
+                    return self.login("audit")
                 connection = self.login("reader")
                 connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
                 connection.read_only = True

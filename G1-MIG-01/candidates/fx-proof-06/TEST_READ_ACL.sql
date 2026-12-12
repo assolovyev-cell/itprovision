@@ -7,3 +7,6 @@ GRANT SELECT ON public.publishER_settings,public.master_products,public.master_c
  public.finance_tax_profiles,public.schema_migrations,public.pricing_rules,public.pricing_calculations,
  public.master_product_prices,public.currency_rates TO fx_initial_service,fx_initial_reader;
 GRANT EXECUTE ON FUNCTION fx.initial_control_digest(bigint) TO fx_initial_service,fx_initial_reader;
+GRANT USAGE ON SCHEMA public TO fx_initial_audit;
+GRANT INSERT ON public.connector_requests TO fx_initial_audit;
+GRANT USAGE ON SEQUENCE public.connector_requests_id_seq TO fx_initial_audit;
