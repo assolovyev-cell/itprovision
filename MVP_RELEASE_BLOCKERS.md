@@ -6,14 +6,14 @@
 
 | ID | Связь / требование | Критичность | Этап | Роль | Статус | Зависимость | Ближайшее действие | Доказательство закрытия |
 |---|---|---|---|---|---|---|---|---|
-| MVP-B01 | RUB E2E | HIGH | Прототип | Backend | IN_PROGRESS | Finance schema | Запустить smoke | HTTP 200, active, 100000.00 |
-| MVP-B02 | Изоляция FX | HIGH | Прототип | FX | IN_PROGRESS | B01 | Запустить stale FX smoke | USD null, RUB unchanged, причина stale |
+| MVP-B01 | RUB E2E | HIGH | Прототип | Backend | VERIFIED_PROTOTYPE | Finance schema | Сохранять smoke | HTTP 200, active, 100000.00 |
+| MVP-B02 | Изоляция FX | HIGH | Прототип | FX | VERIFIED_WITHOUT_FX_SCHEMA | B01 | Подтвердить изоляцию при установленной fx | USD null, RUB unchanged, причина stale |
 | MVP-B03 | G1-DB-01 / точность | HIGH | MVP | Financial Manager | OPEN | FX schema | Проверить исходную точность | Эталонные Decimal и DB тесты |
 | MVP-B04 | FX-POL-R01 / допуск источников | HIGH | Production FX | FX | OPEN | Решение владельца | Проверить происхождение и независимость | Утверждение допуска и интеграционные тесты |
 | MVP-B05 | FX-DB-14 / Resolved Vector | HIGH | MVP | PostgreSQL | OPEN | B03 | Связать вектор с расчётом | DB и Pricing tests |
 | MVP-B06 | D2–D4 | HIGH | MVP | FX | OPEN | B05 | Реализовать подготовку и ручной допуск | Recovery E2E |
 | MVP-B07 | D4/E4 CAS | HIGH | MVP | Architect | OPEN | B06 | Проверить многоскоупный CAS | Конкурентные тесты |
-| MVP-B08 | E3 Worker | HIGH | MVP | Backend | OPEN | B05 | Проверить lease/fencing | Crash recovery |
+| MVP-B08 | E3 Worker | HIGH | MVP | Backend | VERIFIED_LEASE_ONLY | B05 и writer | Подключить атомарное сохранение результата | Crash recovery |
 | MVP-B09 | G1-F51-01 | HIGH | MVP | Backend | OPEN | B01 | Проверить постоянный quote override | ADMIN E2E, запрет обхода |
 | MVP-B10 | SEC-01 / Publisher | HIGH | MVP | Security | OPEN | B01,B02 | Проверить публичные datasets и альтернативу | Contract tests |
 | MVP-B11 | G1-MIG-01 / FX-DB-DRAFT-01 | HIGH | MVP | PostgreSQL | OPEN | B03 | Сверить ACL и migration evidence | PG16 regression, negative ACL |
@@ -64,3 +64,5 @@ B01–B02: кандидат tests/mvp_e2e_smoke.py, commit 7a324dacc70c7d35d6bc2
 - С 001–010, закреплённым Finance и кандидатом FX 011–013 — `python -m unittest -v tests.fx_publisher_postgres` и `python -m unittest -v tests.fx_candidate_postgres` в разных БД. Для ACL-теста Publisher нужен штатный тестовый владелец схемы fx. Точные шаги подготовки закреплены в workflow, где PostgreSQL создаётся отдельно для каждого задания.
 
 Штатный startup отказывает при обнаружении тестовых 011–013 в ledger. Проверка этого отказа сохранена отдельно. Для проверки обработчика в job Publisher TestClient отправляет ASGI HTTP-запросы без lifecycle. Прогон маршрута не подтверждает запуск Backend с кандидатом.
+
+FX-PROOF-01: B03/B05/B07/B08/B10/B11/B16 остаются открытыми для полного FX. Проверка входов PURE_RUB и ограничения описаны в MVP_FX_PROOF_01_MATRIX.md. Доказательства и итоговый CI фиксируются в описании Draft PR.

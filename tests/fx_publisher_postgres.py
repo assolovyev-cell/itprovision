@@ -66,3 +66,38 @@ class FXPublisherPostgres(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, r"011_fx_registry[.]sql"):
             with TestClient(app):
                 self.fail("candidate unexpectedly accepted by startup")
+
+    def test_procurement_input_binding_is_not_release_authority(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from fx_procurement_inputs import load_rub_procurement_inputs
+
+        case = self.scenario()
+        rub, usd = (case.by_city[city] for city in ("RUB City", "FX City"))
+        with case.connect() as conn:
+            history = conn.execute("""SELECT id,price_type,observed_at
+              FROM supplier_price_history WHERE offer_id=%s""", (rub["id"],)).fetchone()
+            runs = [conn.execute("""SELECT id FROM supplier_sync_runs WHERE supplier_id=%s
+                     AND status='success'""", (offer["supplier_id"],)).fetchone()["id"] for offer in (rub, usd)]
+            supplier = rub["supplier_id"]
+            profile = conn.execute("""INSERT INTO fx.supplier_fx_profiles(supplier_id,currency,enabled)
+              VALUES (%s,'RUB',true) RETURNING id""", (supplier,)).fetchone()["id"]
+            version = conn.execute("""INSERT INTO fx.supplier_fx_profile_versions
+              (profile_id,supplier_id,currency,revision,formula_type,effective_from,exposure_kind,digest,created_by)
+              VALUES (%s,%s,'RUB',1,'IDENTITY',%s,'PURE_RUB',%s,'ci') RETURNING id""",
+              (profile, supplier, history["observed_at"]-timedelta(days=1), "d"*64)).fetchone()["id"]
+            conn.execute("INSERT INTO fx.supplier_fx_profile_current VALUES (%s,%s)", (profile, version))
+
+            def inputs(run):
+                return load_rub_procurement_inputs(conn, rub["id"], history["price_type"], run, history["id"])
+
+            result = inputs(runs[0])
+            self.assertEqual(result["amount"], Decimal("100000"))
+            self.assertEqual(result["profile_version_id"], version)
+            self.assertIsNone(inputs(runs[1]))
+            conn.execute("UPDATE supplier_offer_prices SET amount=100001 WHERE id=%s", (result["price_id"],))
+            self.assertIsNone(inputs(runs[0]))
+            conn.execute("UPDATE supplier_offer_prices SET amount=100000 WHERE id=%s", (result["price_id"],))
+            conn.execute("UPDATE fx.supplier_fx_profiles SET enabled=false WHERE id=%s", (profile,))
+            self.assertIsNone(inputs(runs[0]))
+        case.public("request")
