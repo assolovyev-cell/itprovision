@@ -14,6 +14,7 @@ import hashlib
 from decimal import Decimal
 from typing import Optional
 
+from adapters.file_categories import selected_file_categories
 from availability import validate_profile
 from currency_rates import RateError, RateProvider
 from normalizer import NormalizationReport
@@ -116,18 +117,12 @@ class FilePriceAdapter:
     def get_offers(self, category_ids, shipment_city, **options) -> tuple:
         city = str(shipment_city or self.shipment_city)
         categories = {category.external_id: category for category in self.get_categories()}
-        requested = set(category_ids or ())
-        # Files can assign products directly to ancestors of requested leaves.
-        allowed = requested | {
-            _category_id(category.path[:depth])
-            for key, category in categories.items() if key in requested
-            for depth in range(1, len(category.path))
-        }
+        allowed = selected_file_categories(categories.values(), category_ids)
         offers: list = []
         for record in self.records():
             path = tuple(part for part in record.category_path if part) or ("Прочее",)
             category_id = _category_id(path)
-            if allowed and category_id not in allowed:
+            if allowed is not None and category_id not in allowed:
                 continue
             category = categories.get(category_id)
             prices: list = []

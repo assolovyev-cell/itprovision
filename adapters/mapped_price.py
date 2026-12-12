@@ -9,6 +9,7 @@ import re
 from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
+from adapters.file_categories import selected_file_categories
 from availability import interpret_availability
 from import_file_reader import InputError, MAX_CELL, read_source, xml_value
 from import_profile import ImportProfile, MAX_BYTES, MAX_ROWS
@@ -343,7 +344,13 @@ class MappedPriceAdapter:
     def get_offers(self, category_ids, shipment_city, **options):
         if shipment_city != self.city:
             raise ValueError("shipment_city mismatch")
-        return tuple(self._checked_batch().offers.values())
+        batch = self._checked_batch()
+        allowed = selected_file_categories(batch.categories.values(), category_ids)
+        offers = tuple(offer for offer in batch.offers.values()
+                       if allowed is None or offer.product.category_external_id in allowed)
+        if self.full_snapshot and len(offers) != len(batch.offers):
+            raise InputError("partial_category_selection_for_snapshot")
+        return offers
 
     def get_content(self, external_product_ids):
         return tuple(self._checked_batch().content[key] for key in external_product_ids)
