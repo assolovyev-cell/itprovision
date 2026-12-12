@@ -31,7 +31,7 @@ class WriterPostgres(unittest.TestCase):
         self.stamp = datetime.now(timezone.utc)-timedelta(seconds=5)
         with connect(purpose="integration") as conn:
             self.supplier = conn.execute("""INSERT INTO suppliers(code,name,adapter_code)
-                VALUES ('writer-ci','Synthetic writer','ocs') RETURNING id""").fetchone()["id"]
+                VALUES (%s,'Synthetic writer','ocs') RETURNING id""", (self._testMethodName,)).fetchone()["id"]
             self.offer = self.create_offer(conn, self.supplier, "original")
             self.other_offer = self.create_offer(conn, self.supplier, "second")
             self.profile = conn.execute("""INSERT INTO fx.supplier_fx_profiles(supplier_id,currency,enabled)
@@ -196,6 +196,42 @@ class WriterPostgres(unittest.TestCase):
             new[8] = 2
             with self.assertRaises(psycopg.errors.InvalidParameterValue):
                 self.write(new)
+
+
+    def test_p21_stage_actual_calculation_without_publisher_admission(self):
+        from fx_writer_context_candidate import stage_calculation_context
+        from tests import mvp_e2e_smoke
+
+        case = mvp_e2e_smoke.PublisherAlternativeSmoke()
+        self.addCleanup(case.doCleanups)
+        case.scenario(fx=False, http_only=True)
+        offer = case.by_city["RUB City"]["id"]
+        supplier = case.by_city["RUB City"]["supplier_id"]
+        stamp = datetime.now(timezone.utc)
+        self.supplier = supplier
+        self.stamp = stamp
+        with self.owner() as conn:
+            self.profile = conn.execute("""INSERT INTO fx.supplier_fx_profiles(supplier_id,currency,enabled)
+                VALUES (%s,'RUB',true) RETURNING id""", (supplier,)).fetchone()["id"]
+            version = self.create_version(conn, 1)
+            conn.execute("INSERT INTO fx.supplier_fx_profile_current VALUES (%s,%s)", (self.profile,version))
+            conn.execute("INSERT INTO fx.fx_direct_rub_admissions VALUES (%s,%s,'synthetic')", (offer,supplier))
+
+        receipt = self.write([offer,"order","synthetic","file-calc","row","100000",stamp,version,0])
+        self.assertEqual(case.calculate()["calculated"],1)
+        with self.owner() as conn:
+            calc = conn.execute("SELECT id FROM pricing_calculations WHERE master_product_id=%s ORDER BY id DESC LIMIT 1",
+                                (case.master,)).fetchone()["id"]
+        self.assertTrue(stage_calculation_context(calc))
+        self.assertFalse(stage_calculation_context(calc))
+        with self.owner() as conn:
+            context = conn.execute("""SELECT ctx.retail_price,r.id AS receipt_id,s.state
+                FROM fx.fx_calculation_contexts ctx
+                JOIN fx.fx_procurement_receipts r ON r.procurement_snapshot_id=ctx.procurement_snapshot_id
+                JOIN fx.fx_offer_price_current s ON s.procurement_snapshot_id=r.procurement_snapshot_id
+                WHERE ctx.calculation_id=%s""", (calc,)).fetchone()
+        self.assertEqual(context,{"retail_price":Decimal("100000"),"receipt_id":receipt,"state":"UNKNOWN"})
+        case.public("request")
 
 
 if __name__ == "__main__":
