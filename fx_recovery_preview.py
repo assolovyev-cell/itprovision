@@ -1,6 +1,6 @@
 """D2. Диагностика синтетического снимка без ввода-вывода и допуска цены."""
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -85,6 +85,11 @@ class Preview:
     reasons: tuple[str, ...]
     status: str
     fence: RecoveryFence
+    incident_reasons: tuple[str, ...] = ()
+
+    def same_dependencies(self, current):
+        """Диагностическое сравнение входов, не проверка разрешения."""
+        return self.fence.dependencies_digest == current.fence.dependencies_digest
 
     def conflicts(self, current, *, staged_until, now):
         """Сравнение без административного подтверждения и живого доказательства."""
@@ -100,13 +105,103 @@ def _matches_vector(item):
     scopes = ((None, None), (None, item.source_currency), (item.supplier_id, None),
               (item.supplier_id, item.source_currency))
     expected = tuple((scope, family) for family in FAMILIES for scope in scopes)
-    return tuple((scope, family) for scope, family, _ in vector.members) == expected
+    if tuple((scope, family) for scope, family, _ in vector.members) != expected:
+        return False
+    if tuple(family for family, _ in vector.values) != tuple(FAMILIES):
+        return False
+    if tuple(family for family, _ in vector.origins) != tuple(FAMILIES):
+        return False
+    revisions = {(scope, family): revision for scope, family, revision in vector.members}
+    for family, fields in FAMILIES.items():
+        values = dict(dict(vector.values)[family])
+        origins = dict(dict(vector.origins)[family])
+        if set(values) != set(fields) or set(origins) != set(fields):
+            return False
+        for scope, revision in origins.values():
+            if revision is None or revisions.get((scope, family)) != revision:
+                return False
+    # Формат digest совпадает с resolve_vector; это только диагностика.
+    payload = (item.supplier_id, item.source_currency, vector.members, vector.values, vector.origins)
+    expected_digest = sha256(json.dumps(payload, default=str, separators=(",", ":"),
+                                         allow_nan=False).encode()).hexdigest()
+    return expected_digest == vector.diagnostic_digest
+
+
+def _canonical(value):
+    """Нормализация представления без округления исходных Decimal."""
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return {"decimal": str(value)}
+        sign, digits, exponent = value.as_tuple()
+        digits = list(digits)
+        if not any(digits):
+            return {"decimal": [0, [0], 0]}
+        while len(digits) > 1 and digits[-1] == 0:
+            digits.pop()
+            exponent += 1
+        return {"decimal": [sign, digits, exponent]}
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc).isoformat() if value.utcoffset() is not None else value.isoformat()
+    if isinstance(value, timedelta):
+        return [value.days, value.seconds, value.microseconds]
+    if isinstance(value, dict):
+        return {key: _canonical(v) for key, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_canonical(v) for v in value]
+    return value
+
+
+def dependency_digest(item):
+    data = asdict(item)
+    # Исходные текстовые представления суммы/курса сохраняются в идентичности
+    # доказательства; числовые ячейки и расчётные значения не округляются.
+    for name in ("raw_amount", "raw_rate"):
+        if data[name] is not None:
+            data[name] = str(data[name])
+    for name in ("versions", "timestamps", "deadlines", "observations", "accepted_sources"):
+        data[name] = sorted((_canonical(value) for value in data[name]), key=_json)
+    return sha256(_json(_canonical(data)).encode()).hexdigest()
+
+
+def _input_reasons(item):
+    reasons = []
+    for name in ("incident_epoch", "generation", "activation_revision"):
+        value = getattr(item, name)
+        if type(value) is not int or value < 0:
+            reasons.append("invalid:" + name)
+    for name in ("previous_price", "previous_margin", "anchor", "raw_amount", "raw_rate"):
+        value = getattr(item, name)
+        if value is None and name in ("previous_price", "raw_amount", "raw_rate"):
+            continue
+        if not isinstance(value, Decimal) or not value.is_finite():
+            reasons.append("invalid:" + name)
+    if item.pricing is not None:
+        for name in ("amount_rub", "retail", "minimum_margin", "margin"):
+            value = getattr(item.pricing, name)
+            if not isinstance(value, Decimal) or not value.is_finite():
+                reasons.append("invalid_pricing:" + name)
+    for name, value in item.timestamps:
+        if value is not None and (not isinstance(value, datetime) or value.utcoffset() is None):
+            reasons.append("invalid_timestamp:" + name)
+    for point in item.observations:
+        if (not isinstance(point.observed_at, datetime) or point.observed_at.utcoffset() is None
+                or not isinstance(point.rate, Decimal) or not point.rate.is_finite()):
+            reasons.append("invalid_market_inputs")
+    return tuple(dict.fromkeys(reasons))
 
 
 def preview(item: RecoveryInput, *, now: datetime) -> Preview:
     if now.utcoffset() is None:
         raise ValueError("timezone_required")
-    reasons = []
+    reasons = list(_input_reasons(item))
+    if reasons:
+        dependencies = dependency_digest(item)
+        digest = sha256(_json(("D2-v2-invalid", asdict(item), now, reasons)).encode()).hexdigest()
+        fence = RecoveryFence((item.master_product_id, item.sale_currency), item.incident_epoch,
+                              item.generation, "", item.activation_revision, digest, dependencies)
+        return Preview(item, now, None, None, None, "not_evaluated", tuple(reasons),
+                       "NO_CALCULATION", fence)
+    incident_reasons = ()
     deadlines = dict(item.deadlines)
     stamps = dict(item.timestamps)
     versions = dict(item.versions)
@@ -118,8 +213,15 @@ def preview(item: RecoveryInput, *, now: datetime) -> Preview:
     if any(type(key) is not int or key <= 0 for key in
            (item.master_product_id, item.supplier_id, item.offer_id)):
         reasons.append("invalid_target")
-    if not item.risk_state:
-        reasons.append("missing_state")
+    if item.risk_state not in ("NORMAL", "BLOCKED", "RECOVERY"):
+        reasons.append("invalid_risk_state" if item.risk_state else "missing_state")
+    elif item.risk_state == "NORMAL":
+        reasons.append("not_recovery_context")
+    # Минимум диагностического fixture из D2. Полный состав рабочего
+    # доказательства остаётся предметом отдельной интеграции.
+    for name in ("receipt", "stock", "rule"):
+        if not versions.get(name):
+            reasons.append("missing_fixture_version:" + name)
 
     # Только сценарий с явной зависимостью от расчётного и рыночного курса.
     applicable = (item.sale_currency == "RUB" and item.source_currency != "RUB"
@@ -187,16 +289,21 @@ def preview(item: RecoveryInput, *, now: datetime) -> Preview:
             policy = dict(dict(vector.values)["risk"])
             if deadlines.get("settlement") != timedelta(seconds=policy["settlement_ttl_seconds"]):
                 reasons.append("settlement_policy_mismatch")
-            reasons.extend(emergency_reasons(
+            incident_reasons = emergency_reasons(
                 current=rate, anchor=item.anchor, old_margin=item.previous_margin,
-                new_margin=result.margin, minimum_margin=result.minimum_margin, risk_policy=policy))
+                new_margin=result.margin, minimum_margin=result.minimum_margin, risk_policy=policy)
+            reasons.extend(incident_reasons)
+            if any(reason != "minimum_margin" for reason in incident_reasons):
+                # Стабильность на новом уровне сама по себе не подтверждает
+                # критерий восстановления относительно прежнего anchor.
+                reasons.append("recovery_criteria_unconfirmed")
         except (ValueError, ArithmeticError, KeyError, TypeError):
             reasons.append("invalid_risk_inputs")
 
     status = "NO_CALCULATION" if price is None else "INCOMPLETE" if reasons else "PREVIEW_READY"
-    dependencies = sha256(_json(asdict(item)).encode()).hexdigest()
-    digest = sha256(_json(("D2-v1", dependencies, now, price, amount, rate,
+    dependencies = dependency_digest(item)
+    digest = sha256(_json(("D2-v2", asdict(item), now, price, amount, rate,
                            stability, reasons, status)).encode()).hexdigest()
     fence = RecoveryFence((item.master_product_id, item.sale_currency), item.incident_epoch,
                           item.generation, vector_id, item.activation_revision, digest, dependencies)
-    return Preview(item, now, price, amount, rate, stability, tuple(reasons), status, fence)
+    return Preview(item, now, price, amount, rate, stability, tuple(reasons), status, fence, incident_reasons)
