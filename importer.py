@@ -5,7 +5,7 @@ import re
 from db import connect, jsonb
 
 
-def _import_supplier(adapter, shipment_city: str, *, environment="test", config=None, sync_job_id=None):
+def _import_supplier(adapter, shipment_city: str, *, environment="test", config=None, sync_job_id=None, fx_batch=None):
     # Получаем и валидируем полный ответ ДО открытия транзакции записи.
     started_at = datetime.now(timezone.utc)
     categories = tuple(adapter.get_categories())
@@ -84,6 +84,15 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                 observed_at = datetime.fromisoformat(previous["observed_at"])
             else:
                 first_snapshot = True
+        if fx_batch is not None:
+            from fx_import_batch import begin_batch, finish_batch, raw_price_text
+
+            if not full_snapshot or not offers:
+                raise ValueError("FX batch requires a complete nonempty snapshot")
+            if begin_batch(conn, fx_batch, sid, shipment_city, observed_at):
+                return {"supplier": adapter.supplier_code, "categories": len(categories),
+                        "products": len(offers), "offers": len(offers)}
+            provenance_rows = []
         # Supplier upsert holds the row lock until commit. Compare after acquiring it,
         # so an older fetch finishing late cannot replace a newer snapshot.
         latest = conn.execute("""SELECT MAX(o.last_seen_at) AS observed_at FROM supplier_offers o
@@ -168,8 +177,13 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
                       VALUES (%s,%s,%s,%s,%s) ON CONFLICT(offer_id,price_type) DO UPDATE SET
                       amount=EXCLUDED.amount,currency=EXCLUDED.currency,observed_at=EXCLUDED.observed_at""",
                       (oid,price.price_type,price.amount,price.currency,observed_at))
-                    conn.execute("INSERT INTO supplier_price_history(offer_id,price_type,amount,currency) VALUES (%s,%s,%s,%s)",
-                                 (oid,price.price_type,price.amount,price.currency))
+                    history = conn.execute("""INSERT INTO supplier_price_history(offer_id,price_type,amount,currency)
+                        VALUES (%s,%s,%s,%s) RETURNING id""", (oid,price.price_type,price.amount,price.currency))
+                    if fx_batch is not None and price.price_type in ("order", "price_list") and price.amount is not None:
+                        if price.currency != "RUB":
+                            raise ValueError("FX batch requires direct RUB procurement")
+                        provenance_rows.append({"history_id": history.fetchone()["id"],
+                                                "raw": raw_price_text(price.amount)})
                 for stock in offer.stock:
                     loc = stock.location_id or ""
                     conn.execute("""INSERT INTO supplier_offer_stocks(offer_id,location_id,location_type,description,
@@ -200,6 +214,8 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
             conn.execute("""UPDATE supplier_sync_runs SET status='success',finished_at=now(),categories_count=%s,
               products_count=%s,offers_count=%s,is_complete=%s WHERE id=%s""",
               (len(categories),len({o.external_product_id for o in offers}),len(offers),full_snapshot,run_id))
+            if fx_batch is not None:
+                finish_batch(conn, fx_batch, run_id, provenance_rows)
         except Exception as exc:
             # Исключение откатывает транзакцию целиком; отдельная запись failed делается ниже.
             raise

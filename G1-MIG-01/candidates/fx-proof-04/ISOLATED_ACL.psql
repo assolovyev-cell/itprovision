@@ -1,0 +1,33 @@
+-- Только CI после установки BATCH.sql от имени bootstrap test runner.
+CREATE ROLE fx_batch_definer NOLOGIN NOINHERIT;
+CREATE ROLE fx_batch_app LOGIN NOINHERIT PASSWORD 'ci_batch_app_only';
+GRANT CONNECT ON DATABASE itprovision_test TO fx_batch_app;
+GRANT USAGE ON SCHEMA public,fx TO fx_batch_definer,fx_batch_app;
+GRANT SELECT ON public.supplier_sync_runs,public.supplier_price_history,
+    public.supplier_offers,public.supplier_products,public.supplier_offer_prices TO fx_batch_definer;
+GRANT SELECT ON fx.fx_batch_sources,fx.supplier_fx_profiles,fx.supplier_fx_profile_current,
+    fx.supplier_fx_profile_versions,fx.fx_offer_price_current,fx.fx_procurement_receipts TO fx_batch_definer;
+-- PostgreSQL требует UPDATE на один столбец для row locks. Роль NOLOGIN,
+-- без членов. Runtime-функция не изменяет источник или профиль.
+GRANT UPDATE (accepted) ON fx.fx_batch_sources TO fx_batch_definer;
+GRANT UPDATE (enabled) ON fx.supplier_fx_profiles TO fx_batch_definer;
+GRANT UPDATE (version_id) ON fx.supplier_fx_profile_current TO fx_batch_definer;
+GRANT UPDATE (effective_from) ON fx.supplier_fx_profile_versions TO fx_batch_definer;
+GRANT INSERT ON fx.fx_batch_imports,fx.fx_procurement_snapshots,fx.fx_procurement_receipts,
+    fx.fx_offer_price_current TO fx_batch_definer;
+GRANT UPDATE (legacy_price_id,procurement_snapshot_id,generation,state)
+    ON fx.fx_offer_price_current TO fx_batch_definer;
+GRANT SELECT (id) ON fx.fx_procurement_snapshots TO fx_batch_definer;
+GRANT USAGE ON SEQUENCE fx.fx_procurement_snapshots_id_seq,fx.fx_procurement_receipts_id_seq TO fx_batch_definer;
+GRANT SELECT, INSERT ON fx.fx_batch_run_origins TO fx_batch_definer;
+ALTER FUNCTION fx.capture_batch_run_origin() OWNER TO fx_batch_definer;
+ALTER FUNCTION fx.record_price_batch(text,bigint,jsonb) OWNER TO fx_batch_definer;
+GRANT EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) TO itprovision_test_runner,fx_proof_writer;
+-- Проверка fail-closed после явного отзыва права вызова.
+DO $$
+BEGIN
+    IF NOT has_function_privilege('fx_proof_writer','fx.record_price_batch(text,bigint,jsonb)','EXECUTE') THEN
+        RAISE EXCEPTION 'fixture expected EXECUTE before revoke';
+    END IF;
+END; $$;
+REVOKE EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) FROM fx_proof_writer;
