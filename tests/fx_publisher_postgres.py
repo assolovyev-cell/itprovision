@@ -34,3 +34,25 @@ class FXPublisherPostgres(unittest.TestCase):
 
     def test_t32_public_fields_remain_unchanged(self):
         self.scenario().public("request")
+
+    def test_t27_diagnostic_vector_does_not_authorize_price(self):
+        from fx_candidate import store_candidate_vector
+        from tests.test_fx_controls import global_versions
+
+        case = self.scenario()
+        with case.connect() as conn:
+            store_candidate_vector(conn, case.by_city["RUB City"]["supplier_id"], "RUB", global_versions())
+        case.public("request")
+
+    def test_t28_schema_access_denied(self):
+        case = self.scenario(fx=False)
+        with case.connect() as conn:
+            conn.execute("REVOKE USAGE ON SCHEMA fx FROM itprovision_test_runner")
+        try:
+            with case.connect() as conn:
+                access = conn.execute("SELECT has_schema_privilege(current_user,'fx','USAGE') AS allowed").fetchone()
+                self.assertFalse(access["allowed"])
+            case.public("request")
+        finally:
+            with case.connect() as conn:
+                conn.execute("GRANT USAGE ON SCHEMA fx TO itprovision_test_runner")
