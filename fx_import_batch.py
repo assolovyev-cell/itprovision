@@ -1,4 +1,5 @@
 """Доверенный вход синтетического API для отдельного кандидата."""
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -23,6 +24,22 @@ class _FetchedOCS:
         return self.payload["rows"]
 
 
+class _PinnedSyntheticAdapter(OcsAdapter):
+    """Переносит уже разобранные данные на идентичность допущенного fixture."""
+    def __init__(self, source):
+        super().__init__(source)
+        self.supplier_code = source.payload.get("supplier_code", "ocs")
+        self.adapter_code = "ocs"
+
+    def get_categories(self):
+        return tuple(replace(row,supplier_code=self.supplier_code) for row in super().get_categories())
+
+    def get_offers(self, category_ids, city):
+        return tuple(replace(row,supplier_code=self.supplier_code,
+                             product=replace(row.product,supplier_code=self.supplier_code))
+                     for row in super().get_offers(category_ids,city))
+
+
 def import_pinned_api_batch(fetch, city):
     """fetch возвращает исходные байты ответа. Допуск digest проверяется в БД."""
     from importer import _import_supplier
@@ -32,7 +49,7 @@ def import_pinned_api_batch(fetch, city):
     if not isinstance(payload, bytes):
         raise ValueError("FX batch must be received as bytes")
     source = _FetchedOCS(payload)
-    adapter = OcsAdapter(source)
+    adapter = _PinnedSyntheticAdapter(source)
     adapter.observed_at = datetime.fromisoformat(source.payload["observed_at"])
     return _import_supplier(adapter, city, fx_batch=sha256(payload).hexdigest())
 

@@ -1,0 +1,265 @@
+"""Два независимых disposable PG16 для R05–R07."""
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+from threading import Thread
+import unittest
+from unittest.mock import patch
+from urllib.request import urlopen
+
+import psycopg
+from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
+
+from db import connect, require_test_target
+from fx_batch_pricing import stage_batch_price
+from fx_candidate import block_scope
+from fx_import_batch import import_pinned_api_batch
+from fx_initial_admission import execute, prepare
+from fx_scope_proof import activate_calculation
+from matching import run_matching
+from tests.fx_scope_postgres import install as install_scope
+from tests.mvp_e2e_smoke import SmokeFeed
+from importer import import_supplier
+
+FOLDER = Path(__file__).resolve().parents[1] / "G1-MIG-01/candidates/fx-proof-06"
+
+
+def install():
+    install_scope()
+    require_test_target()
+    for name in ("INITIAL_ADMISSION.sql","TEST_READ_ACL.sql"):
+        payload = (FOLDER / name).read_bytes()
+        manifest = {filename:digest for digest,filename in (line.split() for line in (FOLDER/"SHA256SUMS.txt").read_text().splitlines())}
+        if manifest[name] != sha256(payload).hexdigest():
+            raise RuntimeError("INITIAL_ADMISSION artifact mismatch")
+        with connect(purpose="integration") as conn:
+            conn.execute(payload.decode())
+
+
+class InitialAdmissionPostgres(unittest.TestCase):
+    def login(self, principal):
+        return psycopg.connect(os.environ["DATABASE_URL"],user=f"fx_initial_{principal}",
+                               password=f"ci_initial_{principal}",row_factory=dict_row)
+
+    def test_t64_t67_and_initial_admission(self):
+        from api import (app,CategoryCreate, ProductCategoriesPut, PublisherSettingsPut,
+                         create_master_category, assign_product_categories, put_publisher_settings,
+                         add_company_tax_profile, add_supplier_tax_profile)
+        from finance_profiles import CompanyProfile, SupplierProfile
+
+        require_test_target()
+        now = datetime.now(timezone.utc)-timedelta(seconds=30)
+        expiry = now+timedelta(minutes=5)
+        admin = {"username":"synthetic-fixture-setup"}
+        identity = "initial-admission-ci"
+        served = {}
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                handler.send_response(200)
+                handler.end_headers()
+                handler.wfile.write(served[handler.path])
+        server = ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        listener = Thread(target=server.serve_forever,daemon=True)
+        listener.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(listener.join,5)
+        self.addCleanup(server.shutdown)
+
+        with connect() as conn:
+            add_company_tax_profile(CompanyProfile(version="initial",valid_from=now,
+                treatment={"output_vat_rate":"0.22","profit_tax_rate":"0.25"}),admin,conn)
+            category = create_master_category(CategoryCreate(code=identity,name=identity,publish_enabled=True),admin,conn)["id"]
+            put_publisher_settings(PublisherSettingsPut(enabled=True,currency="RUB"),admin,conn)
+
+        def import_rub(code, n):
+            payload = {"snapshot_id":f"initial-{n}","supplier_code":code,"observed_at":now.isoformat(),
+                       "city":"CI","complete":True,"categories":[{"category":"cat","name":"Synthetic"}],
+                       "rows":[{"product":{"itemId":identity,"category":"cat","partNumber":identity,"producer":identity,
+                                           "itemName":identity},
+                                "price":{"order":{"value":"100000.000000000000000000000","currency":"RUB"}},
+                                "locations":[{"location":"wh","type":"warehouse","quantity":{"value":"2"},"canReserve":True}],
+                                "isAvailableForOrder":True}]}
+            body = json.dumps(payload,separators=(",",":")).encode()
+            path = f"/rub-{n}"
+            served[path] = body
+            with connect() as conn:
+                sid = conn.execute("""INSERT INTO suppliers(code,name,adapter_code)
+                    VALUES (%s,'Synthetic','ocs') RETURNING id""",(code,)).fetchone()["id"]
+                profile = conn.execute("""INSERT INTO fx.supplier_fx_profiles(supplier_id,currency,enabled)
+                  VALUES (%s,'RUB',true) RETURNING id""",(sid,)).fetchone()["id"]
+                version = conn.execute("""INSERT INTO fx.supplier_fx_profile_versions(profile_id,supplier_id,currency,
+                  revision,formula_type,effective_from,exposure_kind,digest,created_by)
+                  VALUES (%s,%s,'RUB',1,'IDENTITY',%s,'PURE_RUB',%s,'ci') RETURNING id""",
+                  (profile,sid,now-timedelta(hours=1),"a"*64)).fetchone()["id"]
+                conn.execute("INSERT INTO fx.supplier_fx_profile_current VALUES (%s,%s)",(profile,version))
+                conn.execute("INSERT INTO fx.fx_batch_sources VALUES (%s,%s,'CI',%s,%s,true)",
+                             (sha256(body).hexdigest(),sid,now,body.decode()))
+                add_supplier_tax_profile(sid,SupplierProfile(version="initial",valid_from=now,treatment={
+                    "input_vat_rate":"0.22","price_includes_vat":True,"input_vat_recoverable":True,
+                    "deduction_evidence":"SYNTHETIC-CI-ONLY"}),admin,conn)
+
+            def fetch():
+                with urlopen(f"http://127.0.0.1:{server.server_port}{path}",timeout=5) as response:
+                    return response.read()
+            self.assertEqual(import_pinned_api_batch(fetch,"CI")["offers"],1)
+            run_matching()
+            with connect() as conn:
+                return conn.execute("""SELECT p.master_product_id AS master, r.* FROM fx.fx_procurement_receipts r
+                    JOIN supplier_offers o ON o.id=r.offer_id JOIN supplier_products p ON p.id=o.supplier_product_id
+                    WHERE r.supplier_id=%s""",(sid,)).fetchone()
+
+        def scope(kind, *, currency=None, supplier=None, product=None, coverage=True):
+            with connect() as conn:
+                key = conn.execute("""INSERT INTO fx.fx_scopes(scope_type,currency,supplier_id,master_product_id)
+                   VALUES (%s,%s,%s,%s) RETURNING id""",(kind,currency,supplier,product)).fetchone()["id"]
+                if kind=="GLOBAL":
+                    policy = conn.execute("""INSERT INTO fx.fx_risk_policy_versions
+                      (scope_id,revision,rise_percent,drop_pp,drop_relative,settlement_ttl_seconds,digest,created_by)
+                      VALUES (%s,1,3,3,20,259200,%s,'ci') RETURNING id""",(key,"b"*64)).fetchone()["id"]
+                    recalc = conn.execute("""INSERT INTO fx.fx_recalculation_policy_versions(scope_id,revision,auto_enabled,mode,
+                      rise_trigger_percent,fall_trigger_percent,delay_seconds,interval_seconds,batch_size,max_attempts,max_wait_seconds,digest,created_by)
+                      VALUES (%s,1,true,'ANY_CHANGE',0.5,0.5,300,900,250,3,1800,%s,'ci') RETURNING id""",
+                      (key,"c"*64)).fetchone()["id"]
+                    notify = conn.execute("""INSERT INTO fx.fx_notification_policy_versions(scope_id,revision,fall_notify_percent,digest,created_by)
+                      VALUES (%s,1,10,%s,'ci') RETURNING id""",(key,"d"*64)).fetchone()["id"]
+                    conn.execute("INSERT INTO fx.fx_recalculation_policy_current VALUES (%s,%s)",(key,recalc))
+                    conn.execute("INSERT INTO fx.fx_notification_policy_current VALUES (%s,%s)",(key,notify))
+                    for src in ("CBR","SUPPLIER","MARKET"):
+                        poll = conn.execute("""INSERT INTO fx.fx_poll_policy_versions(scope_id,source_kind,revision,poll_seconds,digest,created_by)
+                          VALUES (%s,%s,1,900,%s,'ci') RETURNING id""",(key,src,"e"*64)).fetchone()["id"]
+                        conn.execute("INSERT INTO fx.fx_poll_policy_current VALUES (%s,%s,%s)",(key,src,poll))
+                else:
+                    policy = conn.execute("""INSERT INTO fx.fx_risk_policy_versions(scope_id,revision,digest,created_by)
+                      VALUES (%s,1,%s,'ci-inherited-state-binding') RETURNING id""",(key,"f"*64)).fetchone()["id"]
+                conn.execute("INSERT INTO fx.fx_risk_policy_current VALUES (%s,%s)",(key,policy))
+                conn.execute("INSERT INTO fx.fx_risk_states(scope_id,policy_id) VALUES (%s,%s)",(key,policy))
+                if coverage:
+                    doc = json.dumps({"scope":key,"type":kind,"inventory":"independent control fixture"})
+                    conn.execute("INSERT INTO fx.fx_initial_coverage VALUES (%s,%s,%s,%s,%s)",
+                                 (key,kind,sha256(doc.encode()).hexdigest(),policy,expiry))
+                return key
+
+        def admit(key, calc=None):
+            with self.login("service") as conn:
+                digest = prepare(conn,key,expiry,calculation_id=calc)
+                self.assertIsNotNone(digest)
+                self.assertFalse(execute(conn,key,calculation_id=calc))
+            with self.login("admin") as conn:
+                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) AS ok",(key,digest)).fetchone()["ok"])
+            with self.login("service") as conn:
+                self.assertTrue(execute(conn,key,calculation_id=calc))
+                self.assertFalse(execute(conn,key,calculation_id=calc))
+            return digest
+
+        rub = import_rub("ocs",1)
+        master = rub["master"]
+        with connect() as conn:
+            assign_product_categories(master,ProductCategoriesPut(category_ids=[category]),admin,conn)
+            conn.execute("""INSERT INTO pricing_rules(name,scope_type,scope_key,markup_percent,min_margin_percent,rounding_step)
+                          VALUES ('initial','product',%s,0,0,0.01)""",(str(master),))
+        calc = stage_batch_price(master)
+        self.assertIsNotNone(calc)
+        global_key = scope("GLOBAL")
+        rub_key = scope("CURRENCY",currency="RUB")
+        supplier_key = scope("SUPPLIER",supplier=rub["supplier_id"])
+        pair_key = scope("SUPPLIER_CURRENCY",supplier=rub["supplier_id"],currency="RUB")
+        product_key = scope("PRODUCT",product=master)
+        self.assertFalse(activate_calculation(master,calc))
+        with self.login("service") as conn:
+            self.assertIsNone(prepare(conn,global_key,expiry,calculation_id=calc))
+        for key in (global_key,rub_key,supplier_key,pair_key):
+            admit(key)
+        admit(product_key,calc)
+        self.assertTrue(activate_calculation(master,calc))
+
+        def http_price(price, status):
+            def reader(**kwargs):
+                connection = self.login("reader")
+                connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+                connection.read_only = True
+                return connection
+            with patch.dict(os.environ, {"CREATIUM_CONNECTOR_TOKEN":"synthetic-initial",
+                                         "CREATIUM_CONNECTOR_HMAC_SECRET":""}), patch("db.connect",side_effect=reader):
+                with _scope_client(app) as client:
+                    result = client.post("/creatium/connector/products",
+                        headers={"X-ITProvision-Token":"synthetic-initial"},
+                        json={"properties":{"master_product_id":str(master)}})
+            self.assertEqual(result.status_code,200,result.text)
+            row, = result.json()["rows"]
+            self.assertEqual(row["price_status"],status)
+            if price is None:
+                self.assertIsNone(row["price"])
+            else:
+                self.assertEqual(Decimal(str(row["price"])),price)
+            self.assertNotIn("supplier_id",row)
+            self.assertNotIn("source_digest",row)
+
+        with self.subTest("T64 / IA01 / IA07 / IA12"):
+            http_price(Decimal("100000"),"active")
+            with connect() as conn:
+                self.assertEqual(conn.execute("SELECT count(*) AS n FROM fx.fx_initial_audit").fetchone()["n"],5)
+                actors = conn.execute("SELECT DISTINCT admin_actor,executor_actor FROM fx.fx_initial_audit").fetchall()
+                self.assertEqual(actors,[{"admin_actor":"fx_initial_admin","executor_actor":"fx_initial_service"}])
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login("reader") as conn:
+                conn.execute("UPDATE fx.fx_risk_states SET state='NORMAL'")
+
+        usd = SmokeFeed(identity,"USD")
+        import_supplier(usd,"USD City")
+        run_matching()
+        with connect() as conn:
+            u = conn.execute("""SELECT sp.master_product_id,o.id FROM supplier_offers o
+               JOIN supplier_products sp ON sp.id=o.supplier_product_id JOIN suppliers s ON s.id=sp.supplier_id
+               WHERE s.code=%s""",(usd.supplier_code,)).fetchone()
+            self.assertEqual(u["master_product_id"],master)
+            conn.execute("""INSERT INTO fx.fx_independent_procurement
+             VALUES (%s,%s,%s,'rub-proc','rub-settle','rub-price','RUB',%s),
+                    (%s,NULL,%s,'usd-proc','usd-settle','usd-price','USD',%s)""",
+             (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry))
+        usd_key = scope("CURRENCY",currency="USD")
+        admit(usd_key)
+        with connect() as conn:
+            self.assertTrue(block_scope(conn,usd_key,1,0,"8"*64,"synthetic-ci"))
+        with self.subTest("T65 / IA11"):
+            http_price(Decimal("100000"),"active")
+            with connect() as conn:
+                conn.execute("UPDATE fx.fx_independent_procurement SET pricing_group='rub-price' WHERE offer_id=%s",(u["id"],))
+            http_price(None,"request")
+            with connect() as conn:
+                conn.execute("UPDATE fx.fx_independent_procurement SET pricing_group='usd-price' WHERE offer_id=%s",(u["id"],))
+        with connect() as conn:
+            self.assertTrue(block_scope(conn,product_key,1,0,"9"*64,"synthetic-ci"))
+        with self.subTest("T66 / IA05"):
+            http_price(None,"request")
+            with self.login("service") as conn:
+                self.assertFalse(execute(conn,product_key,calculation_id=calc))
+        replacement = import_rub("ocs-second-ci",2)
+        self.assertEqual(replacement["master"],master)
+        admit(scope("SUPPLIER",supplier=replacement["supplier_id"]))
+        admit(scope("SUPPLIER_CURRENCY",currency="RUB",supplier=replacement["supplier_id"]))
+        with connect() as conn:
+            conn.execute("UPDATE supplier_offers SET available_for_order=false WHERE id=%s",(rub["offer_id"],))
+        newer = stage_batch_price(master)
+        self.assertIsNotNone(newer)
+        with self.subTest("T67 mixed and pure RUB"):
+            self.assertFalse(activate_calculation(master,newer))
+            http_price(None,"request")
+            with connect() as conn:
+                conn.execute("UPDATE supplier_offers SET available_for_order=false WHERE id=%s",(u["id"],))
+            self.assertFalse(activate_calculation(master,newer))
+            http_price(None,"request")
+
+
+def _scope_client(app):
+    # TestClient без lifecycle, startup reject проверяется в прежней реплике.
+    from contextlib import closing
+    return closing(TestClient(app))
+
+
+if __name__ == "__main__":
+    install()
+    unittest.main()
