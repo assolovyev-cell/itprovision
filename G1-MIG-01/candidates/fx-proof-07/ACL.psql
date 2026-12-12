@@ -74,3 +74,4 @@ BEGIN
     FOR EACH STATEMENT EXECUTE FUNCTION fx.tb_write_guard(''import'')',rel);
  END LOOP;
 END $$;
+GRANT SELECT(scope_id) ON fx.fx_initial_audit TO tb_guard;

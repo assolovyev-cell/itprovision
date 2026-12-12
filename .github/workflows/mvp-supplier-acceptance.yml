@@ -228,7 +228,7 @@ jobs:
           set -euo pipefail
           if [[ "$FX_SUITE" == initial-tb-* ]]; then
             dir=G1-MIG-01/candidates/fx-proof-07
-            (cd "$dir" && echo "77c3e895c1ff5606d4f873ca5e841baa06fdcd04fbde66926b1b6226f5c4b2a6  SHA256SUMS.txt" | sha256sum -c - && sha256sum -c SHA256SUMS.txt)
+            (cd "$dir" && echo "7f29181a387656ccccbcf79617eb216a5171310b54b48165ea9e6e2d6e9bfa81  SHA256SUMS.txt" | sha256sum -c - && sha256sum -c SHA256SUMS.txt)
             admin_sql() {
               PGPASSWORD=ci_ephemeral_admin_only psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -1 -f "$dir/$1"
             }
