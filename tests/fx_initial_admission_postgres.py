@@ -198,6 +198,11 @@ class InitialAdmissionPostgres(unittest.TestCase):
             for principal in ("reader","service"):
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login(principal) as conn:
                     conn.execute("SELECT fx.approve_initial_admission(%s,%s)",(global_key,"1"*64))
+            for login,password in (("fx_proof_writer",os.environ["FX_PROOF_WRITER_PASSWORD"]),
+                                   ("fx_batch_app","ci_batch_app_only")):
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                    with psycopg.connect(os.environ["DATABASE_URL"],user=login,password=password) as conn:
+                        conn.execute("SELECT fx.approve_initial_admission(%s,%s)",(global_key,"1"*64))
             with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login("admin") as conn:
                 conn.execute("UPDATE fx.fx_risk_states SET state='NORMAL'")
             with connect() as conn:
@@ -328,6 +333,15 @@ class InitialAdmissionPostgres(unittest.TestCase):
         with connect() as conn:
             self.assertTrue(block_scope(conn,usd_key,1,0,"8"*64,"synthetic-ci"))
         with self.subTest("T65 / IA11"):
+            from currency_rates import MOSCOW
+            from finance_pricing import reference_fx
+            from creatium_connector import _eligible_offers
+
+            with connect() as conn:
+                self.assertIsNone(reference_fx(conn,"USD",datetime.now(MOSCOW)))
+                self.assertIn(u["id"], {row["offer_id"] for row in _eligible_offers(conn,master,datetime.now(timezone.utc))})
+                self.assertEqual(conn.execute("SELECT state FROM fx.fx_risk_states WHERE scope_id=%s",
+                                              (usd_key,)).fetchone()["state"],"BLOCKED")
             http_price(Decimal("100000"),"active")
             with connect() as conn:
                 conn.execute("UPDATE fx.fx_independent_procurement SET pricing_group='rub-price' WHERE offer_id=%s",(u["id"],))
