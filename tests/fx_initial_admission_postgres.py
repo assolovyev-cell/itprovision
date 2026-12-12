@@ -177,6 +177,56 @@ class InitialAdmissionPostgres(unittest.TestCase):
         admit(product_key,calc)
         self.assertTrue(activate_calculation(master,calc))
 
+        with self.subTest("IA02 / IA03 / IA06 / IA08 / IA09"):
+            for principal in ("reader","service"):
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login(principal) as conn:
+                    conn.execute("SELECT fx.approve_initial_admission(%s,%s)",(global_key,"1"*64))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login("admin") as conn:
+                conn.execute("UPDATE fx.fx_risk_states SET state='NORMAL'")
+            with connect() as conn:
+                extra = [conn.execute("""INSERT INTO suppliers(code,name,adapter_code)
+                      VALUES (%s,'Synthetic isolated','test') RETURNING id""",(f"initial-extra-{i}",)).fetchone()["id"]
+                         for i in range(4)]
+            missing = scope("SUPPLIER",supplier=extra[0],coverage=False)
+            with self.login("service") as conn:
+                self.assertIsNone(prepare(conn,missing,expiry))
+            stale = scope("SUPPLIER",supplier=extra[1])
+            with self.login("service") as conn:
+                self.assertIsNone(prepare(conn,stale,now))
+                proof = prepare(conn,stale,expiry)
+            with self.login("admin") as conn:
+                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) AS ok",(stale,proof)).fetchone()["ok"])
+            with connect() as conn:
+                conn.execute("UPDATE fx.fx_risk_states SET generation=1 WHERE scope_id=%s",(stale,))
+            with self.login("service") as conn:
+                self.assertFalse(execute(conn,stale))
+            race = scope("SUPPLIER",supplier=extra[2])
+            with self.login("service") as conn:
+                proof = prepare(conn,race,expiry)
+            with self.login("admin") as conn:
+                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) AS ok",(race,proof)).fetchone()["ok"])
+
+            def attempt(_):
+                with self.login("service") as conn:
+                    return execute(conn,race)
+
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(sorted(pool.map(attempt,(1,2))),[False,True])
+
+            rollback = scope("SUPPLIER",supplier=extra[3])
+            with self.login("service") as conn:
+                proof = prepare(conn,rollback,expiry)
+            with self.login("admin") as conn:
+                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) AS ok",(rollback,proof)).fetchone()["ok"])
+            with self.login("service") as conn:
+                self.assertTrue(execute(conn,rollback))
+                conn.rollback()
+            with connect() as conn:
+                self.assertIsNone(conn.execute("SELECT 1 FROM fx.fx_initial_audit WHERE scope_id=%s",(rollback,)).fetchone())
+                state = conn.execute("SELECT state,generation FROM fx.fx_risk_states WHERE scope_id=%s",(rollback,)).fetchone()
+                self.assertEqual(state,{"state":"BLOCKED","generation":0})
+
         def http_price(price, status):
             def reader(**kwargs):
                 connection = self.login("reader")
@@ -202,7 +252,8 @@ class InitialAdmissionPostgres(unittest.TestCase):
         with self.subTest("T64 / IA01 / IA07 / IA12"):
             http_price(Decimal("100000"),"active")
             with connect() as conn:
-                self.assertEqual(conn.execute("SELECT count(*) AS n FROM fx.fx_initial_audit").fetchone()["n"],5)
+                self.assertEqual(conn.execute("SELECT count(*) AS n FROM fx.fx_initial_audit WHERE scope_id=ANY(%s)",
+                    ([global_key,rub_key,supplier_key,pair_key,product_key],)).fetchone()["n"],5)
                 actors = conn.execute("SELECT DISTINCT admin_actor,executor_actor FROM fx.fx_initial_audit").fetchall()
                 self.assertEqual(actors,[{"admin_actor":"fx_initial_admin","executor_actor":"fx_initial_service"}])
             with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login("reader") as conn:
