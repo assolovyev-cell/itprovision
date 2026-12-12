@@ -128,6 +128,12 @@ def activate_calculation(master_id, calculation_id, *, principal_connection=None
     from creatium_connector import _eligible_offers, product_eligibility
 
     require_test_target()
+    if principal_connection is not None:
+        from psycopg import IsolationLevel
+
+        # В READ COMMITTED следующий запрос после definer lock получает
+        # снимок после любого блокирующего commit, а не до ожидания.
+        principal_connection.isolation_level = IsolationLevel.READ_COMMITTED
     with (connect(purpose="integration",repeatable_read=True) if principal_connection is None
           else principal_connection) as conn:
         # Берём до первого чтения также блокировку финансовых входов от

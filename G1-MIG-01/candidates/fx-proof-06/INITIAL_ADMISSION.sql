@@ -197,7 +197,7 @@ BEGIN
    fx.fx_notification_policy_current,fx.fx_poll_policy_current,fx.fx_risk_policy_versions,
    fx.fx_recalculation_policy_versions,fx.fx_notification_policy_versions,fx.fx_poll_policy_versions,
    fx.fx_offer_price_current,fx.supplier_fx_profile_current,fx.supplier_fx_profiles,
-   fx.supplier_fx_profile_versions,fx.fx_batch_sources,
+   fx.supplier_fx_profile_versions,fx.fx_batch_sources,fx.fx_batch_imports,fx.fx_calculation_contexts,
    public.pricing_rules,public.finance_tax_profiles,public.supplier_offers,
    public.supplier_offer_prices,public.supplier_offer_stocks,public.supplier_products,public.suppliers,
    public.pricing_calculations,public.master_categories,public.master_product_categories,

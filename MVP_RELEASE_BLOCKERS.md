@@ -73,3 +73,8 @@ FX-PROOF-01: B03/B05/B07/B08/B10/B11/B16 остаются открытыми д�
 Пакетный кандидат и трассировка P/W в [Draft PR #18](https://github.com/assolovyev-cell/itprovision/pull/18). Раздельные одноразовые PostgreSQL 16 для batch, writer, smoke, Finance и Supplier. T01–T75: основная матрица PR #12/#13 и её ограничения сохранены; T64–T67 остаются BLOCKED, поскольку полный scope proof и положительный baseline Publisher при fx отсутствуют. Не считать общий null подтверждением применимости PRODUCT. Файловый импорт и допуск реального API-источника остаются открытыми.
 
 FX-PROOF-05: [Draft PR #20](https://github.com/assolovyev-cell/itprovision/pull/20). Матрица применимости и точный L3-вопрос в SCOPE_APPLICABILITY.md; статус T64–T67 — BLOCKED. Прежняя трассировка P/W/T не переименована.
+
+
+## FX-PROOF-06 / Issue #21
+
+R05–R07 реализованы отдельным кандидатом для синтетической PG16; [Draft PR #22](https://github.com/assolovyev-cell/itprovision/pull/22) содержит фактические результаты T64–T67 и IA01–IA12. Статусы production ACL, реального допуска источника, файлового импорта и восстановления D2–D4 остаются OPEN. Гранулярность блокировок и производительность не подтверждены этим тестовым кандидатом. Импорт и Pricing для этой приёмки используют предыдущие изолированные fixtures.
