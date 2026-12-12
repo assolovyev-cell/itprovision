@@ -144,8 +144,13 @@ class InitialAdmissionPostgres(unittest.TestCase):
                 conn.execute("INSERT INTO fx.fx_risk_states(scope_id,policy_id) VALUES (%s,%s)",(key,policy))
                 if coverage:
                     doc = json.dumps({"scope":key,"type":kind,"inventory":"independent control fixture"})
-                    conn.execute("INSERT INTO fx.fx_initial_coverage VALUES (%s,%s,%s,%s,%s)",
-                                 (key,kind,sha256(doc.encode()).hexdigest(),policy,expiry))
+                    args = (key,kind,sha256(doc.encode()).hexdigest(),policy,expiry)
+                    if verifier:
+                        conn.execute("""INSERT INTO fx.fx_initial_coverage
+                          (scope_id,scope_type,coverage_digest,policy_id,expires_at,inventory)
+                          VALUES (%s,%s,%s,%s,%s,%s)""",(*args,doc))
+                    else:
+                        conn.execute("INSERT INTO fx.fx_initial_coverage VALUES (%s,%s,%s,%s,%s)",args)
                 return key
 
         def admit(key, calc=None):

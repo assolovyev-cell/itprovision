@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from functools import partial
+import json
+from hashlib import sha256
 import secrets
 import time
 import unittest
@@ -123,8 +125,9 @@ class Boundary(initial.InitialAdmissionPostgres):
         self.assertIsNotNone(superseded)
         self.assertEqual(approve(product,superseded,calc),superseded)
         with connect() as conn:
-            conn.execute("""UPDATE fx.fx_initial_coverage SET revision=revision+1, coverage_digest=%s
-               WHERE scope_id=%s""",("e"*64,product))
+            doc = json.dumps(dict(scope=product,type="PRODUCT",inventory="synthetic control fixture v2"))
+            conn.execute("""UPDATE fx.fx_initial_coverage SET revision=revision+1, coverage_digest=%s,inventory=%s
+               WHERE scope_id=%s""",(sha256(doc.encode()).hexdigest(),doc,product))
         self.assertIsNone(execute(product,superseded,calc))
         token = prepare(product,calc)
         self.assertGreater(token,superseded)
@@ -134,6 +137,7 @@ class Boundary(initial.InitialAdmissionPostgres):
         self.assertIsNone(execute(product,old,calc))
         with self.login("admin") as conn:
             e = conn.execute("SELECT evidence FROM fx.tb_attempt WHERE id=%s",(token,)).fetchone()["evidence"]
+            self.assertEqual(json.loads(e["coverage"]["inventory"]),json.loads(doc))
             self.assertEqual(len(e["slots"]),24)
             self.assertEqual(e["calculation"]["receipt_id"],rub["id"])
         def available(offer, value):

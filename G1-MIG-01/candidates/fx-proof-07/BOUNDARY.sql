@@ -27,7 +27,13 @@ CREATE TABLE fx.tb_history(
 -- После допуска повторное использование прежнего digest с более длинным сроком запрещено.
 CREATE UNIQUE INDEX tb_unique_coverage ON fx.tb_history(object_id,(body->>'coverage_digest'))
  WHERE kind='fx_initial_coverage';
-ALTER TABLE fx.fx_initial_coverage ADD COLUMN revision bigint NOT NULL DEFAULT 1;
+ALTER TABLE fx.fx_initial_coverage ADD COLUMN revision bigint NOT NULL DEFAULT 1,
+ ADD COLUMN inventory text NOT NULL,
+ ADD CONSTRAINT tb_inventory_binding CHECK(
+   coverage_digest=encode(sha256(convert_to(inventory,'UTF8')),'hex')
+   AND (inventory::jsonb->>'scope')::bigint IS NOT DISTINCT FROM scope_id
+   AND (inventory::jsonb->>'type') IS NOT DISTINCT FROM scope_type
+   AND coalesce(length(btrim(inventory::jsonb->>'inventory')),0)>0);
 CREATE TRIGGER no_truncate_coverage BEFORE TRUNCATE ON fx.fx_initial_coverage
  FOR EACH STATEMENT EXECUTE FUNCTION fx.reject_receipt_mutation();
 CREATE TRIGGER no_truncate_contract BEFORE TRUNCATE ON fx.fx_independent_procurement
