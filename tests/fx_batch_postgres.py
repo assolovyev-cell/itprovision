@@ -177,6 +177,21 @@ class BatchPostgres(unittest.TestCase):
             self.assertIsNotNone(master)
             conn.execute("""INSERT INTO pricing_rules(name,scope_type,scope_key,markup_percent,min_margin_percent,rounding_step)
                           VALUES ('batch','product',%s,0,0,0.01)""", (str(master),))
+        with connect() as conn:
+            conn.execute("""CREATE FUNCTION fx.ci_fail_calculation_context() RETURNS trigger
+                LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+                BEGIN RAISE EXCEPTION 'synthetic context failure'; END; $$""")
+            conn.execute("""CREATE TRIGGER ci_fail_calculation_context BEFORE INSERT ON fx.fx_calculation_contexts
+                FOR EACH ROW EXECUTE FUNCTION fx.ci_fail_calculation_context()""")
+        try:
+            with self.assertRaisesRegex(psycopg.Error,"synthetic context failure"):
+                stage_batch_price(master)
+        finally:
+            with connect() as conn:
+                self.assertIsNone(conn.execute("SELECT id FROM pricing_calculations WHERE master_product_id=%s",
+                                                (master,)).fetchone())
+                conn.execute("DROP TRIGGER ci_fail_calculation_context ON fx.fx_calculation_contexts")
+                conn.execute("DROP FUNCTION fx.ci_fail_calculation_context()")
         calc = stage_batch_price(master)
         self.assertIsNotNone(calc)
         with connect() as conn:

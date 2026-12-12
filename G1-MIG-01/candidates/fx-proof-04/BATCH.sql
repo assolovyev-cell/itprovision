@@ -48,6 +48,10 @@ BEGIN
           AND offers_count=jsonb_array_length(source.document::jsonb->'rows')) THEN
         RAISE EXCEPTION 'run must be complete and owned by current transaction';
     END IF;
+    IF (SELECT count(*) FROM public.supplier_sync_runs WHERE supplier_id=source.supplier_id
+          AND xmin=xid_now AND status='success' AND is_complete) <> 1 THEN
+        RAISE EXCEPTION 'ambiguous current transaction run';
+    END IF;
     IF (source.document::jsonb->>'complete') IS DISTINCT FROM 'true'
        OR (source.document::jsonb->>'city') IS DISTINCT FROM source.city
        OR (source.document::jsonb->>'observed_at')::timestamptz IS DISTINCT FROM source.observed_at THEN
