@@ -62,3 +62,5 @@ B01–B02: кандидат tests/mvp_e2e_smoke.py, commit 7a324dacc70c7d35d6bc2
 
 - Без fx — `python -m unittest -v tests.mvp_e2e_smoke`.
 - С 001–010, закреплённым Finance и кандидатом FX 011–013 — `python -m unittest -v tests.fx_publisher_postgres` и `python -m unittest -v tests.fx_candidate_postgres` в разных БД. Для ACL-теста Publisher нужен штатный тестовый владелец схемы fx. Точные шаги подготовки закреплены в workflow, где PostgreSQL создаётся отдельно для каждого задания.
+
+Штатный startup отказывает при обнаружении тестовых 011–013 в ledger. Проверка этого отказа сохранена отдельно. Для проверки обработчика в job Publisher TestClient отправляет ASGI HTTP-запросы без lifecycle. Прогон маршрута не подтверждает запуск Backend с кандидатом.

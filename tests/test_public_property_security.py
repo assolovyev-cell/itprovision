@@ -59,6 +59,8 @@ class ProductRowsConn:
     def __init__(self, properties):
         self.properties = properties
     def execute(self, sql, params=None):
+        if "to_regnamespace('fx')" in sql:
+            return FakeResult(one={"present": False})
         if "SELECT enabled,currency FROM publisher_settings" in sql:
             return FakeResult(one={"enabled": True, "currency": "RUB"})
         if "WITH product_category_map AS" in sql:

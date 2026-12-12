@@ -11,6 +11,8 @@ class FakeConn:
     def __init__(self): self.calls=[]
     def execute(self, sql, params=None):
         self.calls.append((sql,params))
+        if "to_regnamespace('fx')" in sql:
+            return FakeResult({"present": False})
         raise AssertionError("DB call is not expected in this test")
 
 

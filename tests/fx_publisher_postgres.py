@@ -12,7 +12,7 @@ class FXPublisherPostgres(unittest.TestCase):
         require_test_target()
         case = mvp_e2e_smoke.PublisherAlternativeSmoke()
         self.addCleanup(case.doCleanups)
-        case.scenario(**kwargs)
+        case.scenario(http_only=True, **kwargs)
         with case.connect() as conn:
             self.assertTrue(_fx_schema_present(conn))
             self.assertIsNotNone(conn.execute("SELECT to_regclass('fx.fx_risk_states') AS state").fetchone()["state"])
@@ -56,3 +56,13 @@ class FXPublisherPostgres(unittest.TestCase):
         finally:
             with case.connect() as conn:
                 conn.execute("GRANT USAGE ON SCHEMA fx TO itprovision_test_runner")
+
+    def test_candidate_remains_rejected_by_backend_startup(self):
+        from api import app
+        from db import require_test_target
+        from fastapi.testclient import TestClient
+
+        require_test_target()
+        with self.assertRaisesRegex(RuntimeError, r"011_fx_registry[.]sql"):
+            with TestClient(app):
+                self.fail("candidate unexpectedly accepted by startup")

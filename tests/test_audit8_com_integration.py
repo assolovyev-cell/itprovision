@@ -22,7 +22,15 @@ def raw(oid=1, cost='100', **kw):
 
 class Rows:
     def __init__(self,rows): self.rows=rows
-    def execute(self,*a): return self
+    def execute(self, sql, *args):
+        self.sql = sql
+        return self
+
+    def fetchone(self):
+        if "to_regnamespace('fx')" in self.sql:
+            return {"present": False}
+        raise AssertionError(self.sql)
+
     def fetchall(self): return [dict(r) for r in self.rows]
 
 @contextmanager

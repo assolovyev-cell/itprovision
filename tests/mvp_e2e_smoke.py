@@ -118,7 +118,7 @@ class MVPSmoke(unittest.TestCase):
 
 
 class PublisherAlternativeSmoke(unittest.TestCase):
-    def scenario(self, *, rub=True, fx=True, same_supplier=False, profile=True):
+    def scenario(self, *, rub=True, fx=True, same_supplier=False, profile=True, http_only=False):
         from api import (app, CategoryCreate, ProductCategoriesPut, PublisherSettingsPut,
                          create_master_category, assign_product_categories, put_publisher_settings,
                          add_company_tax_profile, add_supplier_tax_profile)
@@ -176,7 +176,13 @@ class PublisherAlternativeSmoke(unittest.TestCase):
                                "deduction_evidence":"SYNTHETIC-CI-ONLY"}), self.admin, conn)
         self.enterContext(patch.dict("os.environ", {"CREATIUM_CONNECTOR_TOKEN":"synthetic-alternative-only",
                                                    "CREATIUM_CONNECTOR_HMAC_SECRET":""}))
-        self.client = self.enterContext(TestClient(app))
+        client = TestClient(app)
+        if http_only:
+            # Прямые HTTP-запросы к ASGI без запуска lifecycle в тесте кандидата.
+            self.client = client
+            self.addCleanup(client.close)
+        else:
+            self.client = self.enterContext(client)
 
     def change(self, statement, params):
         with self.connect() as conn:
