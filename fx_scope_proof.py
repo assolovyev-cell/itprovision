@@ -123,28 +123,33 @@ def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
     return chosen, price, versions, _digest({"policy":policy_digest,"financial":financial_digest}), receipt
 
 
-def activate_calculation(master_id, calculation_id):
+def activate_calculation(master_id, calculation_id, *, principal_connection=None):
     """Транзакционный кандидат. Никаких переходов risk_state или выдачи разрешения."""
     from creatium_connector import _eligible_offers, product_eligibility
 
     require_test_target()
-    with connect(purpose="integration", repeatable_read=True) as conn:
+    with (connect(purpose="integration",repeatable_read=True) if principal_connection is None
+          else principal_connection) as conn:
         # Берём до первого чтения также блокировку финансовых входов от
         # конкурентного изменения. Консервативно для одноразового кандидата.
         from psycopg.errors import UndefinedTable
 
-        try:
-            with conn.transaction():
-                conn.execute("""LOCK TABLE fx.fx_publication_candidate,fx.fx_initial_coverage,fx.fx_independent_procurement,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
-                             fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
-                             public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
-                             public.suppliers,public.master_categories,public.master_product_categories,
-                             public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE""")
-        except UndefinedTable:
-            return False
-        conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
+        if principal_connection is not None:
+            # Эта ветвь только для изолированного авторизованного principal.
+            conn.execute("SELECT fx.lock_publication_candidate(%s)",(master_id,))
+        else:
+            try:
+                with conn.transaction():
+                    conn.execute("""LOCK TABLE fx.fx_publication_candidate,fx.fx_initial_coverage,fx.fx_independent_procurement,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+                                 fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
+                                 public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
+                                 public.suppliers,public.master_categories,public.master_product_categories,
+                                 public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE""")
+            except UndefinedTable:
+                return False
+            conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
         now = datetime.now(timezone.utc)
-        proof = _live_proof(conn,master_id,calculation_id,now,lock=True)
+        proof = _live_proof(conn,master_id,calculation_id,now,lock=principal_connection is None)
         if proof is None:
             return False
         chosen, price, versions, digest, receipt = proof

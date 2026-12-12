@@ -156,6 +156,11 @@ class InitialAdmissionPostgres(unittest.TestCase):
                 self.assertFalse(execute(conn,key,calculation_id=calc))
             return digest
 
+        def activate(master, calc):
+            connection = self.login("activator")
+            connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+            return activate_calculation(master,calc,principal_connection=connection)
+
         rub = import_rub("ocs",1)
         master = rub["master"]
         with connect() as conn:
@@ -169,13 +174,13 @@ class InitialAdmissionPostgres(unittest.TestCase):
         supplier_key = scope("SUPPLIER",supplier=rub["supplier_id"])
         pair_key = scope("SUPPLIER_CURRENCY",supplier=rub["supplier_id"],currency="RUB")
         product_key = scope("PRODUCT",product=master)
-        self.assertFalse(activate_calculation(master,calc))
+        self.assertFalse(activate(master,calc))
         with self.login("service") as conn:
             self.assertIsNone(prepare(conn,global_key,expiry,calculation_id=calc))
         for key in (global_key,rub_key,supplier_key,pair_key):
             admit(key)
         admit(product_key,calc)
-        self.assertTrue(activate_calculation(master,calc))
+        self.assertTrue(activate(master,calc))
 
         with self.subTest("IA02 / IA03 / IA06 / IA08 / IA09"):
             for principal in ("reader","service"):
@@ -261,6 +266,28 @@ class InitialAdmissionPostgres(unittest.TestCase):
             with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login("reader") as conn:
                 conn.execute("UPDATE fx.fx_risk_states SET state='NORMAL'")
 
+        with self.subTest("IA10 versioned inheritance and stale parent"):
+            from fx_scope_proof import scope_snapshot
+
+            with connect() as conn:
+                self.assertIsNotNone(scope_snapshot(conn,master,rub["supplier_id"],datetime.now(timezone.utc)))
+                old = conn.execute("SELECT policy_id FROM fx.fx_risk_policy_current WHERE scope_id=%s",
+                                   (global_key,)).fetchone()["policy_id"]
+                changed = conn.execute("""INSERT INTO fx.fx_risk_policy_versions
+                    (scope_id,revision,rise_percent,drop_pp,drop_relative,settlement_ttl_seconds,digest,created_by)
+                    SELECT scope_id,revision+1,rise_percent,drop_pp,drop_relative,settlement_ttl_seconds,%s,'ci'
+                    FROM fx.fx_risk_policy_versions WHERE id=%s RETURNING id""",("0"*64,old)).fetchone()["id"]
+                conn.execute("UPDATE fx.fx_risk_policy_current SET policy_id=%s WHERE scope_id=%s",(changed,global_key))
+                self.assertIsNone(scope_snapshot(conn,master,rub["supplier_id"],datetime.now(timezone.utc)))
+                conn.rollback()
+        with self.subTest("IA12 revoke and restore schema read"):
+            with connect() as conn:
+                conn.execute("REVOKE USAGE ON SCHEMA fx FROM fx_initial_reader")
+            http_price(None,"request")
+            with connect() as conn:
+                conn.execute("GRANT USAGE ON SCHEMA fx TO fx_initial_reader")
+            http_price(Decimal("100000"),"active")
+
         usd = SmokeFeed(identity,"USD")
         import_supplier(usd,"USD City")
         run_matching()
@@ -277,7 +304,7 @@ class InitialAdmissionPostgres(unittest.TestCase):
         admit(usd_key)
         mixed_calc = stage_batch_price(master)
         self.assertIsNotNone(mixed_calc)
-        self.assertTrue(activate_calculation(master,mixed_calc))
+        self.assertTrue(activate(master,mixed_calc))
         with connect() as conn:
             self.assertTrue(block_scope(conn,usd_key,1,0,"8"*64,"synthetic-ci"))
         with self.subTest("T65 / IA11"):
@@ -302,11 +329,11 @@ class InitialAdmissionPostgres(unittest.TestCase):
         newer = stage_batch_price(master)
         self.assertIsNotNone(newer)
         with self.subTest("T67 mixed and pure RUB"):
-            self.assertFalse(activate_calculation(master,newer))
+            self.assertFalse(activate(master,newer))
             http_price(None,"request")
             with connect() as conn:
                 conn.execute("UPDATE supplier_offers SET available_for_order=false WHERE id=%s",(u["id"],))
-            self.assertFalse(activate_calculation(master,newer))
+            self.assertFalse(activate(master,newer))
             http_price(None,"request")
 
 

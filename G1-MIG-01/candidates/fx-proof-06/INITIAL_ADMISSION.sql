@@ -180,3 +180,22 @@ END;
 $$;
 REVOKE ALL ON FUNCTION fx.lock_initial_inputs() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION fx.lock_initial_inputs() TO fx_initial_service;
+
+CREATE FUNCTION fx.lock_publication_candidate(p_master bigint) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF session_user<>'fx_initial_activator' THEN RAISE insufficient_privilege; END IF;
+ LOCK TABLE fx.fx_publication_candidate,fx.fx_initial_coverage,fx.fx_independent_procurement,fx.fx_scopes,
+   fx.fx_risk_states,fx.fx_risk_policy_current,fx.fx_recalculation_policy_current,
+   fx.fx_notification_policy_current,fx.fx_poll_policy_current,fx.fx_risk_policy_versions,
+   fx.fx_recalculation_policy_versions,fx.fx_notification_policy_versions,fx.fx_poll_policy_versions,
+   fx.fx_offer_price_current,fx.supplier_fx_profile_current,fx.supplier_fx_profiles,
+   fx.supplier_fx_profile_versions,fx.fx_batch_sources,
+   public.pricing_rules,public.finance_tax_profiles,public.supplier_offers,
+   public.supplier_offer_prices,public.supplier_offer_stocks,public.supplier_products,public.suppliers,
+   public.pricing_calculations,public.master_categories,public.master_product_categories,
+   public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE;
+ PERFORM 1 FROM public.master_products WHERE id=p_master FOR UPDATE;
+END;
+$$;
+REVOKE ALL ON FUNCTION fx.lock_publication_candidate(bigint) FROM PUBLIC;

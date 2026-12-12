@@ -5,3 +5,5 @@ CREATE ROLE fx_initial_reader LOGIN NOINHERIT PASSWORD 'ci_initial_reader';
 GRANT CONNECT ON DATABASE itprovision_test TO fx_initial_admin,fx_initial_service,fx_initial_reader;
 CREATE ROLE fx_initial_audit LOGIN NOINHERIT PASSWORD 'ci_initial_audit';
 GRANT CONNECT ON DATABASE itprovision_test TO fx_initial_audit;
+CREATE ROLE fx_initial_activator LOGIN NOINHERIT PASSWORD 'ci_initial_activator';
+GRANT CONNECT ON DATABASE itprovision_test TO fx_initial_activator;
