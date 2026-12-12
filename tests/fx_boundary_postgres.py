@@ -145,10 +145,10 @@ class Boundary(initial.InitialAdmissionPostgres):
                 self.assertGreater(conn.execute(sql,args).rowcount,0)
 
         pending = v.stage(master)
-        def differential(change, restore):
+        def differential(change, restore, expected="request"):
             mutate(change)
             self.assertFalse(v.activate(master,pending))
-            http_price(None,"request")
+            http_price(None,expected)
             mutate(restore)
             http_price(Decimal("100000"),"active")
 
@@ -161,7 +161,7 @@ class Boundary(initial.InitialAdmissionPostgres):
                      "UPDATE finance_tax_profiles SET valid_until=NULL")
         differential("UPDATE pricing_rules SET markup_percent=8","UPDATE pricing_rules SET markup_percent=0")
         differential("UPDATE supplier_offer_stocks SET observed_at=observed_at-interval '30 days'",
-                     "UPDATE supplier_offer_stocks SET observed_at=observed_at+interval '30 days'")
+                     "UPDATE supplier_offer_stocks SET observed_at=observed_at+interval '30 days'", "excluded")
         with connect() as conn:
             original = conn.execute("SELECT policy_id FROM fx.fx_risk_policy_current WHERE scope_id=%s",
                                     (global_id,)).fetchone()["policy_id"]

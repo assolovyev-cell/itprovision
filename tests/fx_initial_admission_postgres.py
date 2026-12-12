@@ -186,6 +186,9 @@ class InitialAdmissionPostgres(unittest.TestCase):
                         headers={"X-ITProvision-Token":"synthetic-initial"},
                         json={"properties":{"master_product_id":str(master)}})
             self.assertEqual(result.status_code,200,result.text)
+            if status == "excluded":
+                self.assertEqual(result.json()["rows"], [])
+                return
             row, = result.json()["rows"]
             self.assertEqual(row["price_status"],status)
             if price is None:
