@@ -4,7 +4,7 @@ DROP FUNCTION fx.prepare_initial_admission(bigint,bigint,text,timestamptz),
 REVOKE EXECUTE ON FUNCTION fx.lock_publication_candidate(bigint) FROM fx_initial_activator;
 REVOKE EXECUTE ON FUNCTION fx.lock_initial_inputs() FROM fx_initial_service;
 
-CREATE TABLE fx.tb_secret(singleton boolean PRIMARY KEY CHECK(singleton), k bytea NOT NULL CHECK(length(k)=32));
+CREATE TABLE fx.tb_secret(actor name PRIMARY KEY, k bytea NOT NULL CHECK(length(k)=32));
 CREATE TABLE fx.tb_attempt(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  scope_id bigint NOT NULL REFERENCES fx.fx_scopes,
@@ -24,7 +24,14 @@ CREATE TABLE fx.tb_history(
  kind text NOT NULL, object_id bigint NOT NULL, revision bigint NOT NULL,
  body jsonb NOT NULL, digest text NOT NULL, issuer name NOT NULL,
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(kind,object_id,revision));
+-- После допуска повторное использование прежнего digest с более длинным сроком запрещено.
+CREATE UNIQUE INDEX tb_unique_coverage ON fx.tb_history(object_id,(body->>'coverage_digest'))
+ WHERE kind='fx_initial_coverage';
 ALTER TABLE fx.fx_initial_coverage ADD COLUMN revision bigint NOT NULL DEFAULT 1;
+CREATE TRIGGER no_truncate_coverage BEFORE TRUNCATE ON fx.fx_initial_coverage
+ FOR EACH STATEMENT EXECUTE FUNCTION fx.reject_receipt_mutation();
+CREATE TRIGGER no_truncate_contract BEFORE TRUNCATE ON fx.fx_independent_procurement
+ FOR EACH STATEMENT EXECUTE FUNCTION fx.reject_receipt_mutation();
 CREATE FUNCTION fx.tb_version() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE
  body jsonb := to_jsonb(NEW);
@@ -73,7 +80,7 @@ CREATE FUNCTION fx.tb_verify(body text, mac bytea) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE key_bytes bytea;
 BEGIN
- SELECT k INTO STRICT key_bytes FROM fx.tb_secret;
+ SELECT k INTO STRICT key_bytes FROM fx.tb_secret WHERE actor=session_user;
  IF body IS NULL OR mac IS NULL OR mac IS DISTINCT FROM tb_crypto.hmac(
     convert_to(session_user::text||':'||pg_current_xact_id()::text||':'||body,'UTF8'),key_bytes,'sha256')
  THEN RAISE insufficient_privilege; END IF;

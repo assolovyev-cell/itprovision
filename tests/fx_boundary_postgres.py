@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-import os
+from functools import partial
 import secrets
 import time
 import unittest
@@ -26,10 +26,21 @@ def install():
 class Boundary(initial.InitialAdmissionPostgres):
     def test_t64_t67_and_initial_admission(self):
         require_test_target()
-        key = secrets.token_bytes(32)
-        with connect() as conn:
-            conn.execute("INSERT INTO fx.tb_secret VALUES(true,%s)",(key,))
-        self.exercise(Verifier(self.login,key))
+        # Только fixture видит все principals. У каждого проверяющего свой логин
+        # и свой одноразовый ключ, без выбора ADMIN по аргументу запроса.
+        def provision(role):
+            key = secrets.token_bytes(32)
+            with connect() as conn:
+                conn.execute("INSERT INTO fx.tb_secret VALUES(%s,%s)",("fx_initial_"+role,key))
+            return Verifier(partial(self.login,role),key)
+
+        self.operator = provision("service")
+        self.admin = provision("admin")
+        self.activator = provision("activator")
+        self.pricer = provision("pricing")
+        self.ingest = provision("import").ingest
+        self.stage = self.pricer.stage
+        self.exercise(self)
 
     def deny(self, role, query, args=None):
         with self.assertRaises(psycopg.errors.InsufficientPrivilege), self.login(role) as conn:
@@ -39,13 +50,13 @@ class Boundary(initial.InitialAdmissionPostgres):
         global_id, currency, supplier, pair, product = keys
 
         def prepare(key, cid=None, until=expiry):
-            return v.admission("prepare",key,cid,expires=until)
+            return self.operator.admission("prepare",key,cid,expires=until)
 
         def approve(key, token, cid=None):
-            return v.admission("approve",key,cid,attempt=token)
+            return self.admin.admission("approve",key,cid,attempt=token)
 
         def execute(key, token, cid=None):
-            return v.admission("execute",key,cid,attempt=token)
+            return self.operator.admission("execute",key,cid,attempt=token)
 
         def admit(key, cid=None):
             token = prepare(key,cid)
@@ -66,6 +77,14 @@ class Boundary(initial.InitialAdmissionPostgres):
                 conn.execute(query)
         for op in ("prepare","execute"):
             self.deny("service","SELECT fx.tb_admit(%s,%s)",('{"op":"'+op+'"}',bytes(32)))
+        with self.assertRaises(ValueError):
+            self.operator.admission("approve",product,calc,attempt=1)
+        # Даже корректный MAC из другой транзакции не переносится.
+        with self.login("service") as conn:
+            replay = self.operator._seal(conn, dict(op="execute",attempt=1))
+        self.deny("service","SELECT fx.tb_admit(%s,%s)",replay)
+        self.deny("admin","SELECT fx.tb_admit(%s,%s)",replay)
+        self.assertIsNone(prepare(product,999999))
         self.assertIsNone(prepare(product))
         self.assertIsNone(prepare(global_id,calc))
         print("TB01 TB02 direct proof denied")
@@ -81,17 +100,35 @@ class Boundary(initial.InitialAdmissionPostgres):
                 self.deny(role,f"INSERT INTO {table} DEFAULT VALUES")
         self.assertEqual(rub["raw_amount"],Decimal("100000"))
         self.assertEqual(rub["raw_amount"].as_tuple().exponent,-21)
-        print("TB08 nonowner import/pricing and direct denial")
+        self.deny("import","UPDATE supplier_offer_prices SET amount=1")
+        with connect() as conn:
+            conn.execute("REVOKE INSERT ON fx.fx_calculation_contexts FROM fx_initial_pricing")
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            v.stage(master)
+        with connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) n FROM pricing_calculations").fetchone()["n"],1)
+            conn.execute("GRANT INSERT ON fx.fx_calculation_contexts TO fx_initial_pricing")
+        print("TB08 nonowner import/pricing, rollback and direct denial")
         for key in keys[:-1]:
             admit(key)
         self.assertIsNone(approve(product,99999,calc))
         old = prepare(product,calc,datetime.now(timezone.utc)+timedelta(seconds=2))
         self.assertIsNotNone(old)
         self.assertEqual(approve(product,old,calc),old)
+        self.assertIsNone(execute(global_id,old))
         time.sleep(2.1)
         self.assertIsNone(execute(product,old,calc))
         print("TB05 expired")
+        superseded = prepare(product,calc)
+        self.assertIsNotNone(superseded)
+        self.assertEqual(approve(product,superseded,calc),superseded)
+        with connect() as conn:
+            conn.execute("""UPDATE fx.fx_initial_coverage SET revision=revision+1, coverage_digest=%s
+               WHERE scope_id=%s""",("e"*64,product))
+        self.assertIsNone(execute(product,superseded,calc))
         token = prepare(product,calc)
+        self.assertGreater(token,superseded)
+        self.assertIsNone(execute(product,superseded,calc))
         self.assertGreater(token,old)
         self.assertIsNone(approve(product,old,calc))
         self.assertIsNone(execute(product,old,calc))
@@ -114,18 +151,27 @@ class Boundary(initial.InitialAdmissionPostgres):
             outcomes = list(pool.map(lambda _:execute(product,token,calc),range(2)))
         self.assertCountEqual(outcomes,[None,token])
         self.assertIsNone(prepare(product,calc))
+        with connect() as conn:
+            audit = conn.execute("""SELECT actor,admin_actor,executor_actor FROM fx.tb_applied x
+                    JOIN fx.tb_attempt t ON t.id=x.attempt_id JOIN fx.fx_initial_audit a ON a.scope_id=x.scope_id
+                    WHERE x.scope_id=%s""",(product,)).fetchone()
+            self.assertEqual(tuple(audit.values()),("fx_initial_service","fx_initial_admin","fx_initial_service"))
+        with self.assertRaises(psycopg.errors.UniqueViolation):
+            with connect() as conn:
+                conn.execute("""UPDATE fx.fx_initial_coverage SET revision=revision+1,
+                    expires_at=expires_at+interval '1 hour' WHERE scope_id=%s""",(product,))
         print("TB06 supersession and admission CAS")
         with connect() as conn:
             conn.execute("REVOKE USAGE ON SEQUENCE master_product_price_history_id_seq FROM tb_apply")
         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
-            v.activate(master,calc)
+            self.activator.activate(master,calc)
         with connect() as conn:
             conn.execute("GRANT USAGE ON SEQUENCE master_product_price_history_id_seq TO tb_apply")
             for table in ("fx.fx_calculation_states","fx.fx_context_scope_versions","master_product_prices",
                           "master_product_price_history","fx.tb_activation"):
                 self.assertIsNone(conn.execute(f"SELECT 1 FROM {table}").fetchone())
-        self.assertTrue(v.activate(master,calc))
-        self.assertFalse(v.activate(master,calc))
+        self.assertTrue(self.activator.activate(master,calc))
+        self.assertFalse(self.activator.activate(master,calc))
         http_price(Decimal("100000"),"active")
         print("T64 PASS")
         self.deny("reader","SELECT * FROM fx.fx_recovery_approvals")
@@ -147,7 +193,7 @@ class Boundary(initial.InitialAdmissionPostgres):
         pending = v.stage(master)
         def differential(change, restore, expected="request"):
             mutate(change)
-            self.assertFalse(v.activate(master,pending))
+            self.assertFalse(self.activator.activate(master,pending))
             http_price(None,expected)
             mutate(restore)
             http_price(Decimal("100000"),"active")
@@ -171,14 +217,14 @@ class Boundary(initial.InitialAdmissionPostgres):
                 FROM fx.fx_risk_policy_versions WHERE id=%s RETURNING id""",("0"*64,original)).fetchone()["id"]
         differential(f"UPDATE fx.fx_risk_policy_current SET policy_id={changed} WHERE scope_id={global_id}",
                      f"UPDATE fx.fx_risk_policy_current SET policy_id={original} WHERE scope_id={global_id}")
-        self.assertTrue(v.activate(master,pending))
+        self.assertTrue(self.activator.activate(master,pending))
         print("Five scope and policy/source/profile/tax/rule/stock differential checks PASS")
 
         u = add_usd()
         usd = scope("CURRENCY",currency="USD")
         admit(usd)
         mixed = v.stage(master)
-        self.assertTrue(v.activate(master,mixed))
+        self.assertTrue(self.activator.activate(master,mixed))
         with connect() as conn:
             self.assertTrue(block_scope(conn,usd,1,0,"8"*64,"synthetic-ci"))
         http_price(Decimal("100000"),"active")
@@ -190,7 +236,7 @@ class Boundary(initial.InitialAdmissionPostgres):
             mutate("""UPDATE fx.fx_independent_procurement SET revision=revision+1,pricing_group=%s
                       WHERE offer_id=%s""",(group,oid))
             http_price(None,"request")
-            accepted = v.activate(master,v.stage(master))
+            accepted = self.activator.activate(master,v.stage(master))
             self.assertEqual(accepted,group=="usd-price")
         with connect() as conn:
             self.assertEqual(conn.execute("""SELECT count(*) n FROM fx.tb_history
@@ -213,7 +259,7 @@ class Boundary(initial.InitialAdmissionPostgres):
         for foreign in (False,True):
             available(oid,foreign)
             candidate = v.stage(master)
-            self.assertTrue(v.activate(master,candidate))
+            self.assertTrue(self.activator.activate(master,candidate))
             http_price(Decimal("100000"),"active")
             with connect() as conn:
                 self.assertEqual(conn.execute("SELECT selected_offer_id FROM master_product_prices").fetchone()
@@ -221,13 +267,13 @@ class Boundary(initial.InitialAdmissionPostgres):
             pending = v.stage(master)
             differential(f"UPDATE fx.fx_risk_states SET state='BLOCKED' WHERE scope_id={product}",
                          f"UPDATE fx.fx_risk_states SET state='NORMAL' WHERE scope_id={product}")
-            self.assertTrue(v.activate(master,pending))
+            self.assertTrue(self.activator.activate(master,pending))
         print("TB12 T67 PASS pure and attested mixed replacement")
         race = v.stage(master)
         with ThreadPoolExecutor(1) as pool:
             with connect() as conn:
                 self.assertTrue(block_scope(conn,product,1,0,"9"*64,"synthetic-ci"))
-                future = pool.submit(v.activate,master,race)
+                future = pool.submit(self.activator.activate,master,race)
                 for _ in range(100):
                     waiting = conn.execute("""SELECT 1 FROM pg_locks WHERE NOT granted
                         AND relation='fx.fx_risk_states'::regclass""").fetchone()
@@ -237,6 +283,9 @@ class Boundary(initial.InitialAdmissionPostgres):
                 self.assertIsNotNone(waiting)
             self.assertFalse(future.result(timeout=10))
         http_price(None,"request")
+        self.assertIsNone(prepare(product,race))
+        with connect() as conn:
+            conn.execute("UPDATE fx.fx_risk_states SET state='RECOVERY' WHERE scope_id=%s",(product,))
         self.assertIsNone(prepare(product,race))
         self.assertIsNone(execute(product,token,calc))
         print("T66 PASS TB07 TB10 rollback and concurrent CAS")

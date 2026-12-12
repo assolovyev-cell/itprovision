@@ -20,7 +20,7 @@ class Verifier:
         self._key = key
 
     def _open(self, role):
-        conn = self._login(role)
+        conn = self._login()
         try:
             row = conn.execute("""SELECT session_user AS actor,current_user AS principal,
                 current_database() AS db,current_setting('transaction_isolation') AS isolation,
