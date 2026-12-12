@@ -208,6 +208,29 @@ class BatchPostgres(unittest.TestCase):
                          (digest,run_id,json.dumps([history])))
         self.assertEqual(counts(),initial)
 
+        with connect() as conn:
+            another_supplier = conn.execute("""INSERT INTO suppliers(code,name,adapter_code)
+                VALUES ('unrelated-ci','Synthetic','test') RETURNING id""").fetchone()["id"]
+            wrong_run = conn.execute("""INSERT INTO supplier_sync_runs(supplier_id,status,is_complete,offers_count)
+                VALUES (%s,'success',true,4) RETURNING id""", (another_supplier,)).fetchone()["id"]
+            with self.assertRaisesRegex(psycopg.Error,"current transaction"), conn.transaction():
+                conn.execute("SELECT fx.record_price_batch(%s,%s,%s::jsonb)",
+                             (digest,wrong_run,json.dumps([history])))
+        with connect() as conn:
+            # Ни совпадение legacy input, ни сохранённый receipt не замещают generation.
+            conn.execute("""UPDATE fx.fx_offer_price_current SET generation=generation+1
+                 WHERE legacy_price_id IN (SELECT price.id FROM supplier_offer_prices price
+                  JOIN supplier_offers o ON o.id=price.offer_id
+                  JOIN supplier_products p ON p.id=o.supplier_product_id WHERE p.master_product_id=%s)""", (master,))
+        self.assertIsNone(stage_batch_price(master))
+        with connect() as conn:
+            conn.execute("""UPDATE fx.fx_offer_price_current SET generation=generation-1
+                 WHERE legacy_price_id IN (SELECT price.id FROM supplier_offer_prices price
+                  JOIN supplier_offers o ON o.id=price.offer_id
+                  JOIN supplier_products p ON p.id=o.supplier_product_id WHERE p.master_product_id=%s)""", (master,))
+            conn.execute("UPDATE fx.supplier_fx_profiles SET enabled=false WHERE id=%s", (profile,))
+        self.assertIsNone(stage_batch_price(master))
+
     def test_nonowner_acl(self):
         require_test_target()
         dsn = os.environ["DATABASE_URL"]
