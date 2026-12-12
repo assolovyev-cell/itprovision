@@ -129,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [worker, publisher, writer-1, writer-2]
+        suite: [worker, publisher, writer-1, writer-2, batch-1, batch-2]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -186,7 +186,7 @@ jobs:
           psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON DATABASE itprovision_test FROM itprovision_test_runner'
 
       - name: Provision isolated writer and reader
-        if: startsWith(matrix.suite, 'writer-')
+        if: startsWith(matrix.suite, 'writer-') || startsWith(matrix.suite, 'batch-')
         env:
           PGPASSWORD: ci_ephemeral_admin_only
         run: |
@@ -199,6 +199,7 @@ jobs:
       - name: Run isolated FX regression
         env:
           FX_SUITE: ${{ matrix.suite }}
+          ITPROVISION_FX_BATCH_SHA256: 1189fd55f56e95d60736d0ba87ffcaa64d6e1173672cc3b4d9ca906029d54bc3
           FX_PROOF_WRITER_PASSWORD: ci_writer_only
           FX_PROOF_READER_PASSWORD: ci_reader_only
           ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
@@ -208,6 +209,7 @@ jobs:
             worker) python -m unittest -v tests.fx_candidate_postgres ;;
             publisher) python -m unittest -v tests.fx_publisher_postgres ;;
             writer-1|writer-2) python -m tests.fx_trusted_writer_postgres -v ;;
+            batch-1|batch-2) python -m tests.fx_batch_postgres -v ;;
             *) exit 1 ;;
           esac
 

@@ -63,6 +63,11 @@ def prepare_offer(conn, row, candidate, company, supplier, now):
     elif not preserved:
         blocked.append("fx_source_provenance_unknown")
     procurement_rub = candidate.procurement_price
+    batch_raw = row.get("batch_raw_amount")
+    if batch_raw is not None and candidate.currency == "RUB":
+        procurement_rub = money(batch_raw)
+        internal["original_price"] = {"source_amount": str(batch_raw), "currency": "RUB"}
+        internal["batch_receipt"] = row["batch_receipt_digest"]
     if candidate.currency != "RUB" and fx:
         procurement_rub, _ = convert_to_rub(procurement_rub, fx["original_rate"])
     if company is None:
