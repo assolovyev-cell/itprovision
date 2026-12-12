@@ -137,5 +137,110 @@ class Boundary(initial.InitialAdmissionPostgres):
         http_price(Decimal("100000"),"active")
         print("TB11 reader")
 
+
+        # Изменяется один фактор за раз. После каждого отказа возвращаем исходный
+        # синтетический fixture и проверяем положительный контроль тем же читателем.
+        def mutate(sql, args=()):
+            with connect() as conn:
+                self.assertGreater(conn.execute(sql,args).rowcount,0)
+
+        pending = v.stage(master)
+        def differential(change, restore):
+            mutate(change)
+            self.assertFalse(v.activate(master,pending))
+            http_price(None,"request")
+            mutate(restore)
+            http_price(Decimal("100000"),"active")
+
+        for key in keys:
+            differential(f"UPDATE fx.fx_risk_states SET state='BLOCKED' WHERE scope_id={key}",
+                         f"UPDATE fx.fx_risk_states SET state='NORMAL' WHERE scope_id={key}")
+        differential("UPDATE fx.fx_batch_sources SET accepted=false","UPDATE fx.fx_batch_sources SET accepted=true")
+        differential("UPDATE fx.supplier_fx_profiles SET enabled=false","UPDATE fx.supplier_fx_profiles SET enabled=true")
+        differential("UPDATE finance_tax_profiles SET valid_until=valid_from+interval '1 second'",
+                     "UPDATE finance_tax_profiles SET valid_until=NULL")
+        differential("UPDATE pricing_rules SET markup_percent=8","UPDATE pricing_rules SET markup_percent=0")
+        differential("UPDATE supplier_offer_stocks SET observed_at=observed_at-interval '30 days'",
+                     "UPDATE supplier_offer_stocks SET observed_at=observed_at+interval '30 days'")
+        with connect() as conn:
+            original = conn.execute("SELECT policy_id FROM fx.fx_risk_policy_current WHERE scope_id=%s",
+                                    (global_id,)).fetchone()["policy_id"]
+            changed = conn.execute("""INSERT INTO fx.fx_risk_policy_versions
+                (scope_id,revision,rise_percent,drop_pp,drop_relative,settlement_ttl_seconds,digest,created_by)
+                SELECT scope_id,revision+1,rise_percent,drop_pp,drop_relative,settlement_ttl_seconds,%s,'ci'
+                FROM fx.fx_risk_policy_versions WHERE id=%s RETURNING id""",("0"*64,original)).fetchone()["id"]
+        differential(f"UPDATE fx.fx_risk_policy_current SET policy_id={changed} WHERE scope_id={global_id}",
+                     f"UPDATE fx.fx_risk_policy_current SET policy_id={original} WHERE scope_id={global_id}")
+        self.assertTrue(v.activate(master,pending))
+        print("Five scope and policy/source/profile/tax/rule/stock differential checks PASS")
+
+        u = add_usd()
+        usd = scope("CURRENCY",currency="USD")
+        admit(usd)
+        mixed = v.stage(master)
+        self.assertTrue(v.activate(master,mixed))
+        with connect() as conn:
+            self.assertTrue(block_scope(conn,usd,1,0,"8"*64,"synthetic-ci"))
+        http_price(Decimal("100000"),"active")
+        print("T65 PASS")
+        oid = u["id"]
+        with self.assertRaises(psycopg.errors.RaiseException):
+            mutate("UPDATE fx.fx_independent_procurement SET pricing_group='shared' WHERE offer_id=%s",(oid,))
+        for group in ("rub-price","UNKNOWN","usd-price"):
+            mutate("""UPDATE fx.fx_independent_procurement SET revision=revision+1,pricing_group=%s
+                      WHERE offer_id=%s""",(group,oid))
+            http_price(None,"request")
+            accepted = v.activate(master,v.stage(master))
+            self.assertEqual(accepted,group=="usd-price")
+        with connect() as conn:
+            self.assertEqual(conn.execute("""SELECT count(*) n FROM fx.tb_history
+                WHERE kind='fx_independent_procurement' AND object_id=%s""",(oid,)).fetchone()["n"],4)
+        http_price(Decimal("100000"),"active")
+        print("TB09 immutable history, revision and shared/unknown")
+
+        replacement = import_rub("ocs-second-ci",2)
+        self.assertEqual(replacement["master"],master)
+        sid = replacement["supplier_id"]
+        admit(scope("SUPPLIER",supplier=sid))
+        admit(scope("SUPPLIER_CURRENCY",currency="RUB",supplier=sid))
+        available(rub["offer_id"],False)
+        b = replacement["offer_id"]
+        mutate("""INSERT INTO fx.fx_independent_procurement
+            (offer_id,receipt_id,source_digest,procurement_group,settlement_group,pricing_group,
+             contract_group,exposure_currency,expires_at)
+            VALUES (%s,%s,%s,'second-proc','second-settle','second-price','second-contract','RUB',%s)""",
+            (b,replacement["id"],replacement["payload_digest"],expiry))
+        for foreign in (False,True):
+            available(oid,foreign)
+            candidate = v.stage(master)
+            self.assertTrue(v.activate(master,candidate))
+            http_price(Decimal("100000"),"active")
+            with connect() as conn:
+                self.assertEqual(conn.execute("SELECT selected_offer_id FROM master_product_prices").fetchone()
+                                 ["selected_offer_id"],b)
+            pending = v.stage(master)
+            differential(f"UPDATE fx.fx_risk_states SET state='BLOCKED' WHERE scope_id={product}",
+                         f"UPDATE fx.fx_risk_states SET state='NORMAL' WHERE scope_id={product}")
+            self.assertTrue(v.activate(master,pending))
+        print("TB12 T67 PASS pure and attested mixed replacement")
+        race = v.stage(master)
+        with ThreadPoolExecutor(1) as pool:
+            with connect() as conn:
+                self.assertTrue(block_scope(conn,product,1,0,"9"*64,"synthetic-ci"))
+                future = pool.submit(v.activate,master,race)
+                for _ in range(100):
+                    waiting = conn.execute("""SELECT 1 FROM pg_locks WHERE NOT granted
+                        AND relation='fx.fx_risk_states'::regclass""").fetchone()
+                    if waiting:
+                        break
+                    time.sleep(.02)
+                self.assertIsNotNone(waiting)
+            self.assertFalse(future.result(timeout=10))
+        http_price(None,"request")
+        self.assertIsNone(prepare(product,race))
+        self.assertIsNone(execute(product,token,calc))
+        print("T66 PASS TB07 TB10 rollback and concurrent CAS")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -221,6 +221,8 @@ def _independence_digest(conn, chosen, offers, now, receipt_id, source_digest):
     if not domestic or domestic["receipt_id"] != receipt_id or domestic["source_digest"] != source_digest:
         return None
     disjoint_fields = ("procurement_group","settlement_group","pricing_group","contract_group","source_digest")
+    if any(row[key].strip().upper() in ("", "UNKNOWN") for row in declarations for key in disjoint_fields):
+        return None
     if not all(
         row["supplier_id"] != chosen.supplier_id and row["offer_id"] in by_offer
         and by_offer[row["offer_id"]]["exposure_currency"] == row["currency"]
