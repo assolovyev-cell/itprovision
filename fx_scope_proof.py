@@ -123,10 +123,30 @@ def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
     return chosen, price, versions, _digest({"policy":policy_digest,"financial":financial_digest}), receipt
 
 
+def activation_evidence(conn, master_id, calculation_id, now, *, lock=False):
+    from creatium_connector import _eligible_offers, product_eligibility
+    proof = _live_proof(conn,master_id,calculation_id,now,lock=lock)
+    if proof is None:
+        return None
+    chosen, price, versions, digest, receipt = proof
+    # Проверки доступа товара применяются независимо от денежного доказательства.
+    eligibility_rows = _eligible_offers(conn,master_id,now)
+    allowed = {r["offer_id"] for r in eligibility_rows}
+    independence = _independence_digest(conn,chosen,eligibility_rows,now,receipt["id"],receipt["batch_digest"])
+    if independence is None:
+        return None
+    digest = _digest({"scope_financial":digest,"independence":independence})
+    if chosen.offer_id not in allowed:
+        return None
+    checks = product_eligibility(conn,master_id)
+    settings = conn.execute("SELECT currency FROM public.publisher_settings WHERE id=1").fetchone()
+    if not checks["eligible"] or settings is None or settings["currency"].strip().upper() != "RUB":
+        return None
+    return chosen, price, versions, digest
+
+
 def activate_calculation(master_id, calculation_id, *, principal_connection=None):
     """Транзакционный кандидат. Никаких переходов risk_state или выдачи разрешения."""
-    from creatium_connector import _eligible_offers, product_eligibility
-
     require_test_target()
     if principal_connection is not None:
         from psycopg import IsolationLevel
@@ -155,23 +175,10 @@ def activate_calculation(master_id, calculation_id, *, principal_connection=None
                 return False
             conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
         now = datetime.now(timezone.utc)
-        proof = _live_proof(conn,master_id,calculation_id,now,lock=principal_connection is None)
-        if proof is None:
+        evidence = activation_evidence(conn,master_id,calculation_id,now,lock=principal_connection is None)
+        if evidence is None:
             return False
-        chosen, price, versions, digest, receipt = proof
-        # Проверки доступа товара применяются независимо от денежного доказательства.
-        eligibility_rows = _eligible_offers(conn,master_id,now)
-        allowed = {r["offer_id"] for r in eligibility_rows}
-        independence = _independence_digest(conn,chosen,eligibility_rows,now,receipt["id"],receipt["batch_digest"])
-        if independence is None:
-            return False
-        digest = _digest({"scope_financial":digest,"independence":independence})
-        if chosen.offer_id not in allowed:
-            return False
-        checks = product_eligibility(conn,master_id)
-        settings = conn.execute("SELECT currency FROM public.publisher_settings WHERE id=1").fetchone()
-        if not checks["eligible"] or settings is None or settings["currency"].strip().upper() != "RUB":
-            return False
+        chosen, price, versions, digest = evidence
         inserted = conn.execute("""INSERT INTO fx.fx_calculation_states
           (master_product_id,sale_currency,state,target_vector_digest,active_calculation_id)
           VALUES (%s,'RUB','CURRENT',%s,%s) ON CONFLICT(master_product_id,sale_currency) DO UPDATE

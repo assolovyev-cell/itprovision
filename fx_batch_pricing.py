@@ -8,11 +8,12 @@ from fx_writer_context_candidate import _digest
 from pricing import _load_candidates, financial_snapshot
 
 
-def stage_batch_price(master_id):
+def stage_batch_price(master_id, *, locked_connection=None):
     require_test_target()
-    now = datetime.now(timezone.utc)
-    with connect(purpose="integration", repeatable_read=True) as conn:
-        decision, reports, receipts = load_batch_decision(conn, master_id, now, lock=True)
+    with (connect(purpose="integration", repeatable_read=True) if locked_connection is None
+          else locked_connection) as conn:
+        now = datetime.now(timezone.utc)
+        decision, reports, receipts = load_batch_decision(conn, master_id, now, lock=locked_connection is None)
         if decision is None:
             return None
         parsed = financial_snapshot(decision)

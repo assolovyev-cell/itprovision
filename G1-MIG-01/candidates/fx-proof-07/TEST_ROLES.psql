@@ -1,0 +1,10 @@
+-- Только изолированное окружение CI.
+CREATE SCHEMA tb_crypto;
+CREATE EXTENSION pgcrypto WITH SCHEMA tb_crypto;
+CREATE ROLE tb_guard NOLOGIN NOINHERIT;
+CREATE ROLE tb_apply NOLOGIN NOINHERIT;
+CREATE ROLE fx_initial_import LOGIN NOINHERIT PASSWORD 'ci_initial_import';
+CREATE ROLE fx_initial_pricing LOGIN NOINHERIT PASSWORD 'ci_initial_pricing';
+GRANT CONNECT ON DATABASE itprovision_test TO fx_initial_import,fx_initial_pricing;
+GRANT USAGE ON SCHEMA public,fx TO tb_guard,tb_apply,fx_initial_import,fx_initial_pricing;
+GRANT USAGE ON SCHEMA tb_crypto TO tb_guard;

@@ -47,6 +47,9 @@ class InitialAdmissionPostgres(unittest.TestCase):
                                password=f"ci_initial_{principal}",row_factory=dict_row)
 
     def test_t64_t67_and_initial_admission(self):
+        self.exercise()
+
+    def exercise(self, verifier=None):
         from api import (app,CategoryCreate, ProductCategoriesPut, PublisherSettingsPut,
                          create_master_category, assign_product_categories, put_publisher_settings,
                          add_company_tax_profile, add_supplier_tax_profile)
@@ -106,7 +109,8 @@ class InitialAdmissionPostgres(unittest.TestCase):
             def fetch():
                 with urlopen(f"http://127.0.0.1:{server.server_port}{path}",timeout=5) as response:
                     return response.read()
-            self.assertEqual(import_pinned_api_batch(fetch,"CI")["offers"],1)
+            result = verifier.ingest(fetch(),"CI") if verifier else import_pinned_api_batch(fetch,"CI")
+            self.assertEqual(result["offers"],1)
             run_matching()
             with connect() as conn:
                 return conn.execute("""SELECT p.master_product_id AS master, r.* FROM fx.fx_procurement_receipts r
@@ -167,40 +171,68 @@ class InitialAdmissionPostgres(unittest.TestCase):
             assign_product_categories(master,ProductCategoriesPut(category_ids=[category]),admin,conn)
             conn.execute("""INSERT INTO pricing_rules(name,scope_type,scope_key,markup_percent,min_margin_percent,rounding_step)
                           VALUES ('initial','product',%s,0,0,0.01)""",(str(master),))
-        calc = stage_batch_price(master)
+        def http_price(price, status):
+            def reader(**kwargs):
+                if not kwargs.get("repeatable_read"):
+                    return self.login("audit")
+                connection = self.login("reader")
+                connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+                connection.read_only = True
+                return connection
+            with patch.dict(os.environ, {"CREATIUM_CONNECTOR_TOKEN":"synthetic-initial",
+                                         "CREATIUM_CONNECTOR_HMAC_SECRET":""}), patch("db.connect",side_effect=reader):
+                with _scope_client(app) as client:
+                    result = client.post("/creatium/connector/products",
+                        headers={"X-ITProvision-Token":"synthetic-initial"},
+                        json={"properties":{"master_product_id":str(master)}})
+            self.assertEqual(result.status_code,200,result.text)
+            row, = result.json()["rows"]
+            self.assertEqual(row["price_status"],status)
+            if price is None:
+                self.assertIsNone(row["price"])
+            else:
+                self.assertEqual(Decimal(str(row["price"])),price)
+            self.assertNotIn("supplier_id",row)
+            self.assertNotIn("source_digest",row)
+
+        def add_usd():
+            usd = SmokeFeed(identity,"USD")
+            import_supplier(usd,"USD City")
+            run_matching()
+            with connect() as conn:
+                u = conn.execute("""SELECT sp.master_product_id,o.id FROM supplier_offers o
+                   JOIN supplier_products sp ON sp.id=o.supplier_product_id JOIN suppliers s ON s.id=sp.supplier_id
+                   WHERE s.code=%s""",(usd.supplier_code,)).fetchone()
+                self.assertEqual(u["master_product_id"],master)
+                from currency_rates import CBR_CACHE_SOURCE,MOSCOW
+                conn.execute("""INSERT INTO currency_rates(currency,rate,source,as_of)
+                    VALUES ('USD',92.12345,%s,%s)""",(CBR_CACHE_SOURCE,now.astimezone(MOSCOW).date()-timedelta(days=7)))
+                foreign = conn.execute("""SELECT id,observed_at,amount FROM supplier_offer_prices
+                    WHERE offer_id=%s AND price_type='order'""",(u["id"],)).fetchone()
+                conn.execute("""INSERT INTO fx.fx_independent_procurement
+                 (offer_id,receipt_id,source_digest,procurement_group,settlement_group,pricing_group,
+                  contract_group,exposure_currency,expires_at,foreign_price_id,foreign_observed_at,foreign_amount)
+                 VALUES (%s,%s,%s,'rub-proc','rub-settle','rub-price','rub-contract','RUB',%s,NULL,NULL,NULL),
+                        (%s,NULL,%s,'usd-proc','usd-settle','usd-price','usd-contract','USD',%s,%s,%s,%s)""",
+                 (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry,
+                  foreign["id"],foreign["observed_at"],foreign["amount"]))
+            return u
+
+        calc = verifier.stage(master) if verifier else stage_batch_price(master)
         self.assertIsNotNone(calc)
         global_key = scope("GLOBAL")
         rub_key = scope("CURRENCY",currency="RUB")
         supplier_key = scope("SUPPLIER",supplier=rub["supplier_id"])
         pair_key = scope("SUPPLIER_CURRENCY",supplier=rub["supplier_id"],currency="RUB")
         product_key = scope("PRODUCT",product=master)
+        if verifier:
+            return self.boundary(verifier, master, calc, expiry, rub, scope, import_rub, add_usd,
+                                 http_price, (global_key,rub_key,supplier_key,pair_key,product_key))
         self.assertFalse(activate(master,calc))
         with self.login("service") as conn:
             self.assertIsNone(prepare(conn,global_key,expiry,calculation_id=calc))
         for key in (global_key,rub_key,supplier_key,pair_key):
             admit(key)
-        if os.getenv("FX_SUITE","").startswith("initial-tb-"):
-            missing = os.environ["FX_SUITE"].endswith("1")
-            with self.login("service") as conn:
-                if missing:
-                    self.assertIsNone(prepare(conn,product_key,expiry))
-                    digest = "a"*64
-                    self.assertTrue(conn.execute("""SELECT fx.prepare_initial_admission(scope_id,policy_id,%s,%s) ok
-                        FROM fx.fx_risk_states WHERE scope_id=%s""",(digest,expiry,product_key)).fetchone()["ok"])
-                else:
-                    digest = prepare(conn,product_key,expiry,calculation_id=calc)
-                    self.assertIsNotNone(digest)
-            with self.login("admin") as conn:
-                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) ok",(product_key,digest)).fetchone()["ok"])
-            if not missing:
-                with connect() as conn:
-                    conn.execute("UPDATE supplier_offers SET available_for_order=false WHERE id=%s",(rub["offer_id"],))
-            with self.login("service") as conn:
-                self.assertFalse(execute(conn,product_key,calculation_id=None if missing else calc))
-                self.assertTrue(conn.execute("SELECT fx.execute_initial_admission(%s,%s) ok",(product_key,digest)).fetchone()["ok"])
-                conn.rollback()
-            print("IA-R01 BEFORE REPRODUCED", "NO CALCULATION SUPPLIED" if missing else "STALE AFTER APPROVAL")
-            return
         admit(product_key,calc)
         with self.subTest("IA09 activation rollback after pointer and price"):
             with connect() as conn:
@@ -271,30 +303,6 @@ class InitialAdmissionPostgres(unittest.TestCase):
                 state = conn.execute("SELECT state,generation FROM fx.fx_risk_states WHERE scope_id=%s",(rollback,)).fetchone()
                 self.assertEqual(state,{"state":"BLOCKED","generation":0})
 
-        def http_price(price, status):
-            def reader(**kwargs):
-                if not kwargs.get("repeatable_read"):
-                    return self.login("audit")
-                connection = self.login("reader")
-                connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-                connection.read_only = True
-                return connection
-            with patch.dict(os.environ, {"CREATIUM_CONNECTOR_TOKEN":"synthetic-initial",
-                                         "CREATIUM_CONNECTOR_HMAC_SECRET":""}), patch("db.connect",side_effect=reader):
-                with _scope_client(app) as client:
-                    result = client.post("/creatium/connector/products",
-                        headers={"X-ITProvision-Token":"synthetic-initial"},
-                        json={"properties":{"master_product_id":str(master)}})
-            self.assertEqual(result.status_code,200,result.text)
-            row, = result.json()["rows"]
-            self.assertEqual(row["price_status"],status)
-            if price is None:
-                self.assertIsNone(row["price"])
-            else:
-                self.assertEqual(Decimal(str(row["price"])),price)
-            self.assertNotIn("supplier_id",row)
-            self.assertNotIn("source_digest",row)
-
         with self.subTest("T64 / IA01 / IA07 / IA12"):
             http_price(Decimal("100000"),"active")
             with connect() as conn:
@@ -327,26 +335,7 @@ class InitialAdmissionPostgres(unittest.TestCase):
                 conn.execute("GRANT USAGE ON SCHEMA fx TO fx_initial_reader")
             http_price(Decimal("100000"),"active")
 
-        usd = SmokeFeed(identity,"USD")
-        import_supplier(usd,"USD City")
-        run_matching()
-        with connect() as conn:
-            u = conn.execute("""SELECT sp.master_product_id,o.id FROM supplier_offers o
-               JOIN supplier_products sp ON sp.id=o.supplier_product_id JOIN suppliers s ON s.id=sp.supplier_id
-               WHERE s.code=%s""",(usd.supplier_code,)).fetchone()
-            self.assertEqual(u["master_product_id"],master)
-            from currency_rates import CBR_CACHE_SOURCE,MOSCOW
-            conn.execute("""INSERT INTO currency_rates(currency,rate,source,as_of)
-                VALUES ('USD',92.12345,%s,%s)""",(CBR_CACHE_SOURCE,now.astimezone(MOSCOW).date()-timedelta(days=7)))
-            foreign = conn.execute("""SELECT id,observed_at,amount FROM supplier_offer_prices
-                WHERE offer_id=%s AND price_type='order'""",(u["id"],)).fetchone()
-            conn.execute("""INSERT INTO fx.fx_independent_procurement
-             (offer_id,receipt_id,source_digest,procurement_group,settlement_group,pricing_group,
-              contract_group,exposure_currency,expires_at,foreign_price_id,foreign_observed_at,foreign_amount)
-             VALUES (%s,%s,%s,'rub-proc','rub-settle','rub-price','rub-contract','RUB',%s,NULL,NULL,NULL),
-                    (%s,NULL,%s,'usd-proc','usd-settle','usd-price','usd-contract','USD',%s,%s,%s,%s)""",
-             (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry,
-              foreign["id"],foreign["observed_at"],foreign["amount"]))
+        u = add_usd()
         usd_key = scope("CURRENCY",currency="USD")
         admit(usd_key)
         mixed_calc = stage_batch_price(master)

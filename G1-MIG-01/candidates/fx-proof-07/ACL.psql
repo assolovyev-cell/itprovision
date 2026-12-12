@@ -1,0 +1,76 @@
+CREATE OR REPLACE FUNCTION fx.capture_batch_run_origin() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    source_digest text := nullif(current_setting('itprovision.batch_digest',true),'');
+BEGIN
+    IF source_digest IS NOT NULL AND NEW.status='running' AND session_user='fx_initial_import' THEN
+        INSERT INTO fx.fx_batch_run_origins
+        SELECT NEW.id,s.digest,pg_current_xact_id() FROM fx.fx_batch_sources s
+        WHERE s.digest=source_digest AND s.accepted AND s.supplier_id=NEW.supplier_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+ALTER FUNCTION fx.tb_verify(text,bytea) OWNER TO tb_guard;
+ALTER FUNCTION fx.tb_write_guard() OWNER TO tb_guard;
+ALTER FUNCTION fx.tb_admit(text,bytea) OWNER TO tb_guard;
+ALTER FUNCTION fx.tb_activate(text,bytea) OWNER TO tb_apply;
+GRANT SELECT ON fx.tb_secret TO tb_guard;
+GRANT EXECUTE ON FUNCTION fx.tb_verify(text,bytea) TO tb_apply;
+GRANT EXECUTE ON FUNCTION fx.initial_eligible(bigint,bigint),fx.initial_control_digest(bigint) TO tb_guard;
+GRANT SELECT ON fx.fx_initial_coverage,fx.fx_scopes,fx.fx_risk_states,fx.tb_attempt,fx.tb_consent TO tb_guard;
+GRANT UPDATE(state,generation,reason_codes,updated_at) ON fx.fx_risk_states TO tb_guard;
+GRANT INSERT ON fx.tb_attempt,fx.tb_consent,fx.tb_applied,fx.fx_initial_preview,fx.fx_initial_approval,fx.fx_initial_audit TO tb_guard;
+GRANT USAGE ON SEQUENCE fx.tb_attempt_id_seq TO tb_guard;
+GRANT SELECT ON fx.fx_risk_policy_current,fx.fx_risk_states,fx.fx_risk_events,fx.fx_recovery_approvals,
+ fx.fx_confirmed_anchors,fx.fx_context_scope_versions,fx.fx_calculation_contexts,
+ fx.fx_risk_policy_versions,fx.fx_notification_policy_versions,fx.fx_poll_policy_versions,
+ fx.fx_recalculation_policy_versions,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
+ fx.fx_recalculation_policy_current TO tb_guard;
+GRANT SELECT ON fx.fx_calculation_contexts,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+ fx.tb_applied,fx.tb_attempt,fx.fx_initial_coverage,fx.fx_calculation_states,public.master_product_prices TO tb_apply;
+GRANT INSERT,UPDATE ON fx.fx_calculation_states,public.master_product_prices TO tb_apply;
+GRANT INSERT ON fx.fx_context_scope_versions,public.master_product_price_history,fx.tb_activation TO tb_apply;
+GRANT USAGE ON SEQUENCE public.master_product_prices_id_seq,public.master_product_price_history_id_seq TO tb_apply;
+GRANT EXECUTE ON FUNCTION fx.tb_activate(text,bytea) TO fx_initial_activator;
+GRANT EXECUTE ON FUNCTION fx.tb_admit(text,bytea) TO fx_initial_service,fx_initial_admin;
+GRANT EXECUTE ON FUNCTION fx.tb_lock() TO fx_initial_service,fx_initial_admin,fx_initial_activator,fx_initial_pricing;
+GRANT SELECT ON fx.tb_attempt,fx.tb_consent TO fx_initial_service,fx_initial_admin;
+GRANT USAGE ON SCHEMA public,fx TO fx_initial_admin,fx_initial_activator,fx_initial_reader;
+GRANT SELECT ON fx.fx_risk_policy_current,fx.fx_risk_states,fx.fx_scopes,fx.fx_risk_policy_versions,
+ fx.fx_notification_policy_versions,fx.fx_poll_policy_versions,fx.fx_recalculation_policy_versions,
+ fx.fx_notification_policy_current,fx.fx_poll_policy_current,fx.fx_recalculation_policy_current,
+ fx.fx_initial_coverage,fx.fx_calculation_contexts,fx.fx_batch_imports,fx.fx_offer_price_current,
+ fx.fx_procurement_receipts,fx.supplier_fx_profiles,fx.supplier_fx_profile_versions,
+ fx.supplier_fx_profile_current TO fx_initial_admin,fx_initial_service,fx_initial_activator,fx_initial_reader,fx_initial_pricing;
+GRANT SELECT(digest,accepted) ON fx.fx_batch_sources TO fx_initial_admin,fx_initial_service,fx_initial_activator,
+ fx_initial_reader,fx_initial_pricing;
+GRANT SELECT ON fx.fx_initial_preview,fx.fx_initial_audit,fx.fx_independent_procurement,
+ fx.fx_context_scope_versions,fx.fx_calculation_states TO fx_initial_reader,fx_initial_activator;
+GRANT EXECUTE ON FUNCTION fx.initial_control_digest(bigint) TO fx_initial_service,fx_initial_reader,fx_initial_activator,fx_initial_admin;
+GRANT SELECT ON public.publishER_settings,public.master_products,public.master_categories,
+ public.master_product_categories,public.supplier_category_mappings,public.supplier_product_content,
+ public.supplier_products,public.suppliers,public.supplier_categories,public.supplier_offers,
+ public.supplier_offer_prices,public.supplier_offer_stocks,public.product_match_decisions,
+ public.finance_tax_profiles,public.schema_migrations,public.pricing_rules,public.pricing_calculations,
+ public.master_product_prices,public.currency_rates TO fx_initial_service,fx_initial_reader,fx_initial_admin,fx_initial_pricing,fx_initial_activator;
+GRANT USAGE ON SCHEMA public TO fx_initial_audit;
+GRANT INSERT ON public.connector_requests TO fx_initial_audit;
+GRANT USAGE ON SEQUENCE public.connector_requests_id_seq TO fx_initial_audit;
+GRANT INSERT ON public.pricing_calculations,fx.fx_calculation_contexts TO fx_initial_pricing;
+GRANT USAGE ON SEQUENCE public.pricing_calculations_id_seq TO fx_initial_pricing;
+GRANT SELECT ON fx.fx_batch_sources,fx.fx_batch_imports TO fx_initial_import;
+GRANT EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) TO fx_initial_import;
+DO $$ DECLARE rel text; seq text;
+BEGIN
+ FOREACH rel IN ARRAY ARRAY['suppliers','supplier_sync_runs','supplier_categories','supplier_products',
+  'supplier_offers','supplier_offer_prices','supplier_offer_stocks','supplier_price_history','supplier_stock_history']
+ LOOP
+  EXECUTE format('GRANT SELECT, INSERT ON public.%I TO fx_initial_import',rel);
+  IF rel NOT LIKE '%history' THEN EXECUTE format('GRANT UPDATE ON public.%I TO fx_initial_import',rel); END IF;
+  seq := pg_get_serial_sequence('public.'||rel,'id');
+  IF seq IS NOT NULL THEN EXECUTE format('GRANT USAGE ON SEQUENCE %s TO fx_initial_import',seq); END IF;
+  EXECUTE format('CREATE TRIGGER guarded_import BEFORE INSERT OR UPDATE ON public.%I
+    FOR EACH STATEMENT EXECUTE FUNCTION fx.tb_write_guard(''import'')',rel);
+ END LOOP;
+END $$;

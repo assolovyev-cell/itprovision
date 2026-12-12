@@ -226,13 +226,25 @@ jobs:
           ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
         run: |
           set -euo pipefail
+          if [[ "$FX_SUITE" == initial-tb-* ]]; then
+            dir=G1-MIG-01/candidates/fx-proof-07
+            (cd "$dir" && echo "77c3e895c1ff5606d4f873ca5e841baa06fdcd04fbde66926b1b6226f5c4b2a6  SHA256SUMS.txt" | sha256sum -c - && sha256sum -c SHA256SUMS.txt)
+            admin_sql() {
+              PGPASSWORD=ci_ephemeral_admin_only psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -1 -f "$dir/$1"
+            }
+            admin_sql TEST_ROLES.psql
+            python -c "from tests.fx_boundary_postgres import install; install()"
+            admin_sql ACL.psql
+          fi
           case "$FX_SUITE" in
             worker) python -m unittest -v tests.fx_candidate_postgres ;;
             publisher) python -m unittest -v tests.fx_publisher_postgres ;;
             writer-1|writer-2) python -m tests.fx_trusted_writer_postgres -v ;;
             batch-1|batch-2) python -m tests.fx_batch_postgres -v ;;
             scope-1|scope-2) python -m tests.fx_scope_postgres -v ;;
-            initial-1|initial-2|initial-tb-*) python -m tests.fx_initial_admission_postgres -v ;;
+            initial-tb-*)
+              python -m tests.fx_boundary_postgres -v ;;
+            initial-1|initial-2) python -m tests.fx_initial_admission_postgres -v ;;
             *) exit 1 ;;
           esac
 
