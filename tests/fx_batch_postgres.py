@@ -209,6 +209,14 @@ class BatchPostgres(unittest.TestCase):
         self.assertEqual(counts(),initial)
 
         with connect() as conn:
+            previous_run = conn.execute("""INSERT INTO supplier_sync_runs(supplier_id,status,is_complete,offers_count)
+                VALUES (%s,'success',true,4) RETURNING id""", (supplier,)).fetchone()["id"]
+        with connect() as conn:
+            with self.assertRaisesRegex(psycopg.Error,"originate in current transaction"), conn.transaction():
+                conn.execute("UPDATE supplier_sync_runs SET finished_at=now() WHERE id=%s", (previous_run,))
+                conn.execute("SELECT fx.record_price_batch(%s,%s,%s::jsonb)",
+                             (digest,previous_run,json.dumps([history])))
+        with connect() as conn:
             another_supplier = conn.execute("""INSERT INTO suppliers(code,name,adapter_code)
                 VALUES ('unrelated-ci','Synthetic','test') RETURNING id""").fetchone()["id"]
             wrong_run = conn.execute("""INSERT INTO supplier_sync_runs(supplier_id,status,is_complete,offers_count)

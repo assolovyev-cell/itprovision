@@ -43,7 +43,10 @@ def begin_batch(conn, digest, supplier_id, city, observed_at):
       (digest, supplier_id, city, observed_at)).fetchone()
     if current is None:
         raise ValueError("FX batch source not admitted")
-    return conn.execute("SELECT 1 FROM fx.fx_batch_imports WHERE digest=%s", (digest,)).fetchone() is not None
+    if conn.execute("SELECT 1 FROM fx.fx_batch_imports WHERE digest=%s", (digest,)).fetchone():
+        return True
+    conn.execute("SELECT set_config('itprovision.batch_digest',%s,true)", (digest,))
+    return False
 
 
 def finish_batch(conn, digest, run_id, rows):

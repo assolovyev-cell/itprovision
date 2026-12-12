@@ -19,6 +19,8 @@ GRANT UPDATE (legacy_price_id,procurement_snapshot_id,generation,state)
     ON fx.fx_offer_price_current TO fx_batch_definer;
 GRANT SELECT (id) ON fx.fx_procurement_snapshots TO fx_batch_definer;
 GRANT USAGE ON SEQUENCE fx.fx_procurement_snapshots_id_seq,fx.fx_procurement_receipts_id_seq TO fx_batch_definer;
+GRANT SELECT, INSERT ON fx.fx_batch_run_origins TO fx_batch_definer;
+ALTER FUNCTION fx.capture_batch_run_origin() OWNER TO fx_batch_definer;
 ALTER FUNCTION fx.record_price_batch(text,bigint,jsonb) OWNER TO fx_batch_definer;
 GRANT EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) TO itprovision_test_runner,fx_proof_writer;
 -- Проверка fail-closed после явного отзыва права вызова.

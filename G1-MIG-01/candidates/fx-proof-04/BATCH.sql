@@ -18,6 +18,29 @@ CREATE TABLE fx.fx_batch_imports (
     run_id bigint NOT NULL UNIQUE REFERENCES public.supplier_sync_runs(id)
 );
 
+CREATE TABLE fx.fx_batch_run_origins (
+    run_id bigint PRIMARY KEY REFERENCES public.supplier_sync_runs(id),
+    digest fx.digest NOT NULL REFERENCES fx.fx_batch_sources(digest),
+    origin_xact xid8 NOT NULL
+);
+CREATE FUNCTION fx.capture_batch_run_origin() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    source_digest text := nullif(current_setting('itprovision.batch_digest',true),'');
+BEGIN
+    IF source_digest IS NOT NULL AND NEW.status='running' AND session_user='itprovision_test_runner' THEN
+        INSERT INTO fx.fx_batch_run_origins
+        SELECT NEW.id,s.digest,pg_current_xact_id() FROM fx.fx_batch_sources s
+        WHERE s.digest=source_digest AND s.accepted AND s.supplier_id=NEW.supplier_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER fx_capture_batch_run_origin AFTER INSERT ON public.supplier_sync_runs
+FOR EACH ROW EXECUTE FUNCTION fx.capture_batch_run_origin();
+REVOKE ALL ON fx.fx_batch_run_origins FROM PUBLIC;
+REVOKE ALL ON FUNCTION fx.capture_batch_run_origin() FROM PUBLIC;
+
 CREATE FUNCTION fx.record_price_batch(p_digest text, p_run bigint, p_rows jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -42,6 +65,10 @@ BEGIN
      WHERE digest=p_digest AND accepted FOR SHARE;
     IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR jsonb_array_length(p_rows)=0 THEN
         RAISE EXCEPTION 'empty provenance batch';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM fx.fx_batch_run_origins
+         WHERE run_id=p_run AND digest=p_digest AND origin_xact=pg_current_xact_id()) THEN
+        RAISE EXCEPTION 'run must originate in current transaction from admitted snapshot';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.supplier_sync_runs
         WHERE id=p_run AND supplier_id=source.supplier_id AND xmin=xid_now AND status='success' AND is_complete

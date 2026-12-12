@@ -201,7 +201,7 @@ jobs:
         env:
           PGPASSWORD: ci_ephemeral_admin_only
           ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
-          ITPROVISION_FX_BATCH_SHA256: 9cebecd52051bcafe0d5891da3d0ebef5b71e0b47229cf87e077b35c65c0c7e4
+          ITPROVISION_FX_BATCH_SHA256: 9cda49f8e9078a827b25b748f897ad7a81532344985a59433f7bf76ef4528839
         run: |
           set -euo pipefail
           python -m tests.fx_batch_postgres --install
@@ -209,7 +209,7 @@ jobs:
       - name: Run isolated FX regression
         env:
           FX_SUITE: ${{ matrix.suite }}
-          ITPROVISION_FX_BATCH_SHA256: 9cebecd52051bcafe0d5891da3d0ebef5b71e0b47229cf87e077b35c65c0c7e4
+          ITPROVISION_FX_BATCH_SHA256: 9cda49f8e9078a827b25b748f897ad7a81532344985a59433f7bf76ef4528839
           FX_PROOF_WRITER_PASSWORD: ci_writer_only
           FX_PROOF_READER_PASSWORD: ci_reader_only
           ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
