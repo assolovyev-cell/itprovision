@@ -56,7 +56,16 @@ def xml_value(node, selector):
     return targets[0].text if targets else None
 
 
-def table_rows(raw, profile):
+class TypedRow(dict):
+    """Опциональный снимок типов прочитанных ячеек; обычный mapping не меняется."""
+
+    def __init__(self, values, kinds, columns):
+        super().__init__(values)
+        self.cell_kinds = kinds
+        self.column_numbers = columns
+
+
+def table_rows(raw, profile, *, include_cell_types=False):
     if profile.format == "csv":
         reader = csv.reader(StringIO(raw.decode(profile.encoding), newline=""), delimiter=profile.delimiter,
                             quotechar=profile.quotechar, strict=True)
@@ -66,7 +75,10 @@ def table_rows(raw, profile):
                 row = next(reader, None)
                 if row is None:
                     break
-                yield line, row
+                if include_cell_types:
+                    yield line, row, ["CSV_TEXT"] * len(row)
+                else:
+                    yield line, row
         except csv.Error as exc:
             raise InputError("csv_malformed", reader.line_num) from exc
     elif profile.format == "xlsx":
@@ -80,8 +92,20 @@ def table_rows(raw, profile):
             sheet = book[profile.sheet] if profile.sheet else book.worksheets[0]
             if ((sheet.max_row or 0) > MAX_ROWS + 100 or (sheet.max_column or 0) > MAX_COLUMNS):
                 raise InputError("sheet_limit")
-            for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
-                yield number, [_cell_text(value) for value in row]
+            if include_cell_types:
+                for number, cells in enumerate(sheet.iter_rows(values_only=False), 1):
+                    values = [cell.value for cell in cells]
+                    kinds = [
+                        "MISSING" if cell.value is None else
+                        "WORKBOOK_TEXT_READBACK" if cell.data_type in ("s", "str", "inlineStr") else
+                        "WORKBOOK_NUMERIC_READBACK" if cell.data_type == "n" else
+                        "WORKBOOK_OTHER_READBACK"
+                        for cell in cells
+                    ]
+                    yield number, [_cell_text(value) for value in values], kinds
+            else:
+                for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
+                    yield number, [_cell_text(value) for value in row]
         finally:
             book.close()
     else:
@@ -92,12 +116,23 @@ def table_rows(raw, profile):
             if sheet.nrows > MAX_ROWS + 100 or sheet.ncols > MAX_COLUMNS:
                 raise InputError("sheet_limit")
             for index in range(sheet.nrows):
-                yield index + 1, [_cell_text(value) for value in sheet.row_values(index)]
+                values = [_cell_text(value) for value in sheet.row_values(index)]
+                if include_cell_types:
+                    kinds = [
+                        "MISSING" if kind in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK) else
+                        "WORKBOOK_TEXT_READBACK" if kind == xlrd.XL_CELL_TEXT else
+                        "WORKBOOK_NUMERIC_READBACK" if kind == xlrd.XL_CELL_NUMBER else
+                        "WORKBOOK_OTHER_READBACK"
+                        for kind in sheet.row_types(index)
+                    ]
+                    yield index + 1, values, kinds
+                else:
+                    yield index + 1, values
         finally:
             book.release_resources()
 
 
-def read_source(raw, profile):
+def read_source(raw, profile, *, include_cell_types=False):
     if len(raw) > MAX_BYTES:
         raise InputError("file_size_limit")
     if profile.format in {"xml", "yml"}:
@@ -124,7 +159,8 @@ def read_source(raw, profile):
         count = 0
         start = profile.data_start or profile.header_row + 1
         is_csv = profile.format == "csv"
-        for number, cells in table_rows(raw, profile):
+        for record in table_rows(raw, profile, include_cell_types=include_cell_types):
+            number, cells = record[:2]
             if number > MAX_ROWS * 4 or len(cells) > MAX_COLUMNS or any(len(cell) > MAX_CELL for cell in cells):
                 raise InputError("table_limit", number)
             if number == profile.header_row:
@@ -144,6 +180,13 @@ def read_source(raw, profile):
                 else:
                     mapped = dict(zip(header, cells))
                     mapped.update(enumerate(cells, start=1))
+                    if include_cell_types:
+                        kinds = record[2]
+                        typed = dict(zip(header, kinds))
+                        typed.update(enumerate(kinds, start=1))
+                        columns = {name: index for index, name in enumerate(header, 1)}
+                        columns.update((index, index) for index in range(1, len(header) + 1))
+                        mapped = TypedRow(mapped, typed, columns)
                     yield number, mapped, None
         if header is None:
             raise InputError("header_missing", profile.header_row)
