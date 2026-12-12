@@ -140,6 +140,35 @@ class BatchPostgres(unittest.TestCase):
             run("/conflict")
         self.assertEqual(counts(),initial)
 
+        # Возбуждаем ошибку после первого указателя, при записи второго.
+        late = deepcopy(payload)
+        late["snapshot_id"] = "api-003"
+        late["observed_at"] = (now+timedelta(seconds=2)).isoformat()
+        prepare(late,"/late")
+        with connect() as conn:
+            conn.execute("""CREATE FUNCTION fx.ci_fail_second_pointer() RETURNS trigger
+                LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+                BEGIN
+                    IF NEW.generation=2 AND NEW.offer_id=(SELECT o.id FROM public.supplier_offers o
+                         JOIN public.supplier_products p ON p.id=o.supplier_product_id WHERE p.external_id='item-1') THEN
+                        RAISE EXCEPTION 'synthetic second pointer failure';
+                    END IF;
+                    RETURN NEW;
+                END; $$""")
+            conn.execute("""CREATE TRIGGER ci_fail_second_pointer BEFORE INSERT OR UPDATE ON fx.fx_offer_price_current
+                            FOR EACH ROW EXECUTE FUNCTION fx.ci_fail_second_pointer()""")
+        try:
+            with self.assertRaisesRegex(psycopg.Error,"synthetic second pointer failure"):
+                run("/late")
+        finally:
+            with connect() as conn:
+                conn.execute("DROP TRIGGER ci_fail_second_pointer ON fx.fx_offer_price_current")
+                conn.execute("DROP FUNCTION fx.ci_fail_second_pointer()")
+        self.assertEqual(counts(),initial)
+        with connect() as conn:
+            self.assertEqual(conn.execute("SELECT array_agg(generation ORDER BY generation) AS g FROM fx.fx_offer_price_current")
+                             .fetchone()["g"],[1,1,1,1])
+
         run_matching()
         with connect() as conn:
             master = conn.execute("""SELECT master_product_id FROM supplier_products
@@ -164,7 +193,31 @@ class BatchPostgres(unittest.TestCase):
                          (digest,run_id,json.dumps([history])))
         self.assertEqual(counts(),initial)
 
+    def test_nonowner_acl(self):
+        require_test_target()
+        dsn = os.environ["DATABASE_URL"]
+        for statement in (
+            "INSERT INTO fx.fx_procurement_receipts DEFAULT VALUES",
+            "UPDATE fx.fx_offer_price_current SET state='VERIFIED'",
+            "INSERT INTO fx.fx_calculation_contexts DEFAULT VALUES",
+            "UPDATE fx.fx_risk_states SET state='NORMAL'",
+            "UPDATE public.supplier_price_history SET amount=1",
+            "SET ROLE fx_batch_definer",
+            "SELECT fx.record_price_batch('none',0,'[]'::jsonb)",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                    with psycopg.connect(dsn,user="fx_batch_app",password="ci_batch_app_only") as conn:
+                        conn.execute(statement)
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            with psycopg.connect(dsn,user="fx_proof_reader",password=os.environ["FX_PROOF_READER_PASSWORD"]) as conn:
+                conn.execute("DELETE FROM fx.fx_procurement_receipts")
+
 
 if __name__ == "__main__":
-    install()
-    unittest.main()
+    import sys
+
+    if sys.argv[1:] == ["--install"]:
+        install()
+    else:
+        unittest.main()

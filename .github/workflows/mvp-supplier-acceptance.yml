@@ -196,6 +196,16 @@ jobs:
           CREATE ROLE fx_proof_reader LOGIN NOINHERIT PASSWORD 'ci_reader_only';
           GRANT CONNECT ON DATABASE itprovision_test TO fx_proof_writer, fx_proof_reader;
           SQL
+      - name: Install batch candidate and isolated ACL
+        if: startsWith(matrix.suite, 'batch-')
+        env:
+          PGPASSWORD: ci_ephemeral_admin_only
+          ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
+          ITPROVISION_FX_BATCH_SHA256: 1189fd55f56e95d60736d0ba87ffcaa64d6e1173672cc3b4d9ca906029d54bc3
+        run: |
+          set -euo pipefail
+          python -m tests.fx_batch_postgres --install
+          psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -f G1-MIG-01/candidates/fx-proof-04/ISOLATED_ACL.psql
       - name: Run isolated FX regression
         env:
           FX_SUITE: ${{ matrix.suite }}
