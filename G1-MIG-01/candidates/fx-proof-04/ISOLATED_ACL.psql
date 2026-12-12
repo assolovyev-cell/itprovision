@@ -21,3 +21,5 @@ GRANT SELECT (id) ON fx.fx_procurement_snapshots TO fx_batch_definer;
 GRANT USAGE ON SEQUENCE fx.fx_procurement_snapshots_id_seq,fx.fx_procurement_receipts_id_seq TO fx_batch_definer;
 ALTER FUNCTION fx.record_price_batch(text,bigint,jsonb) OWNER TO fx_batch_definer;
 GRANT EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) TO itprovision_test_runner,fx_proof_writer;
+-- Проверка fail-closed после явного отзыва права вызова.
+REVOKE EXECUTE ON FUNCTION fx.record_price_batch(text,bigint,jsonb) FROM fx_proof_writer;

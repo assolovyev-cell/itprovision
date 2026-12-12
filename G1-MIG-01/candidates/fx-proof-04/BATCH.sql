@@ -1,4 +1,7 @@
 -- Candidate only. Install after the pinned writer fixture, outside startup.
+-- Кандидат 03 допускал запись только одной строки на запуск.
+ALTER TABLE fx.fx_procurement_receipts DROP CONSTRAINT fx_procurement_receipts_sync_run_id_key;
+CREATE INDEX fx_procurement_receipts_run ON fx.fx_procurement_receipts(sync_run_id);
 CREATE TABLE fx.fx_batch_sources (
     digest fx.digest PRIMARY KEY,
     supplier_id bigint NOT NULL REFERENCES public.suppliers(id),

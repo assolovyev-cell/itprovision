@@ -212,6 +212,9 @@ class BatchPostgres(unittest.TestCase):
         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
             with psycopg.connect(dsn,user="fx_proof_reader",password=os.environ["FX_PROOF_READER_PASSWORD"]) as conn:
                 conn.execute("DELETE FROM fx.fx_procurement_receipts")
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            with psycopg.connect(dsn,user="fx_proof_writer",password=os.environ["FX_PROOF_WRITER_PASSWORD"]) as conn:
+                conn.execute("SELECT fx.record_price_batch('none',0,'[]'::jsonb)")
 
 
 if __name__ == "__main__":
