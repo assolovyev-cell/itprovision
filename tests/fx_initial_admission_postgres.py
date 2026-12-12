@@ -179,6 +179,28 @@ class InitialAdmissionPostgres(unittest.TestCase):
             self.assertIsNone(prepare(conn,global_key,expiry,calculation_id=calc))
         for key in (global_key,rub_key,supplier_key,pair_key):
             admit(key)
+        if os.getenv("FX_SUITE","").startswith("initial-tb-"):
+            missing = os.environ["FX_SUITE"].endswith("1")
+            with self.login("service") as conn:
+                if missing:
+                    self.assertIsNone(prepare(conn,product_key,expiry))
+                    digest = "a"*64
+                    self.assertTrue(conn.execute("""SELECT fx.prepare_initial_admission(scope_id,policy_id,%s,%s) ok
+                        FROM fx.fx_risk_states WHERE scope_id=%s""",(digest,expiry,product_key)).fetchone()["ok"])
+                else:
+                    digest = prepare(conn,product_key,expiry,calculation_id=calc)
+                    self.assertIsNotNone(digest)
+            with self.login("admin") as conn:
+                self.assertTrue(conn.execute("SELECT fx.approve_initial_admission(%s,%s) ok",(product_key,digest)).fetchone()["ok"])
+            if not missing:
+                with connect() as conn:
+                    conn.execute("UPDATE supplier_offers SET available_for_order=false WHERE id=%s",(rub["offer_id"],))
+            with self.login("service") as conn:
+                self.assertFalse(execute(conn,product_key,calculation_id=None if missing else calc))
+                self.assertTrue(conn.execute("SELECT fx.execute_initial_admission(%s,%s) ok",(product_key,digest)).fetchone()["ok"])
+                conn.rollback()
+            print("IA-R01 BEFORE REPRODUCED", "NO CALCULATION SUPPLIED" if missing else "STALE AFTER APPROVAL")
+            return
         admit(product_key,calc)
         with self.subTest("IA09 activation rollback after pointer and price"):
             with connect() as conn:

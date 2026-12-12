@@ -129,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [worker, publisher, writer-1, writer-2, batch-1, batch-2, scope-1, scope-2, initial-1, initial-2]
+        suite: [worker, publisher, writer-1, writer-2, batch-1, batch-2, scope-1, scope-2, initial-1, initial-2, initial-tb-1, initial-tb-2]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -232,7 +232,7 @@ jobs:
             writer-1|writer-2) python -m tests.fx_trusted_writer_postgres -v ;;
             batch-1|batch-2) python -m tests.fx_batch_postgres -v ;;
             scope-1|scope-2) python -m tests.fx_scope_postgres -v ;;
-            initial-1|initial-2) python -m tests.fx_initial_admission_postgres -v ;;
+            initial-1|initial-2|initial-tb-*) python -m tests.fx_initial_admission_postgres -v ;;
             *) exit 1 ;;
           esac
 
