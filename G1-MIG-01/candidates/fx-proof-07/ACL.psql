@@ -36,7 +36,7 @@ GRANT EXECUTE ON FUNCTION fx.tb_activate(text,bytea) TO fx_initial_activator;
 GRANT EXECUTE ON FUNCTION fx.tb_admit(text,bytea) TO fx_initial_service,fx_initial_admin;
 GRANT EXECUTE ON FUNCTION fx.tb_lock() TO fx_initial_service,fx_initial_admin,fx_initial_activator,fx_initial_pricing;
 GRANT SELECT ON fx.tb_attempt,fx.tb_consent TO fx_initial_service,fx_initial_admin;
-GRANT USAGE ON SCHEMA public,fx TO fx_initial_admin,fx_initial_activator,fx_initial_reader;
+GRANT USAGE ON SCHEMA public,fx TO fx_initial_service,fx_initial_admin,fx_initial_activator,fx_initial_reader;
 GRANT SELECT ON fx.fx_risk_policy_current,fx.fx_risk_states,fx.fx_scopes,fx.fx_risk_policy_versions,
  fx.fx_notification_policy_versions,fx.fx_poll_policy_versions,fx.fx_recalculation_policy_versions,
  fx.fx_notification_policy_current,fx.fx_poll_policy_current,fx.fx_recalculation_policy_current,
