@@ -11,8 +11,8 @@ from typing import Any
 
 from public_properties import project_properties, render_specs
 
-from pricing import (_freshness_hours, _observed_fresh, _load_candidates, financial_snapshot, AVAILABLE_STOCK_SQL)
-from finance_pricing import financial_decision
+from pricing import (_freshness_hours, _observed_fresh, _load_candidates, financial_snapshot, AVAILABLE_STOCK_SQL, _native_rub)
+from finance_pricing import financial_decision, reference_fx
 
 DATASETS = {"products", "categories", "product_properties"}
 try:
@@ -154,10 +154,27 @@ def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: da
         return fallback
     _, meta = _load_candidates(conn, master_id, now)
     eligible = {r["offer_id"]:r for r in rows}
-    group = [(r,c) for r,c in meta if c.offer_id in eligible and c.currency == "RUB" and c.stock_fresh]
-    if {c.offer_id for _,c in group} != set(eligible) or any(
-            c.offer_id in eligible and c.currency != "RUB" for _,c in meta):
+    current = [(row, candidate) for row, candidate in meta if candidate.offer_id in eligible]
+    domestic = [(row, candidate) for row, candidate in current
+                if candidate.currency == "RUB" and candidate.stock_fresh]
+    foreign = [candidate for _, candidate in current if candidate.currency != "RUB"]
+    if {c.offer_id for _, c in domestic} | {c.offer_id for c in foreign} != set(eligible):
         return fallback
+    if foreign:
+        # Пока FX-схема не подключена к Publisher, нельзя доказать отсутствие
+        # применимых блокировок из этой схемы. Смешанный выбор закрывается.
+        if conn.execute("SELECT to_regnamespace('fx') IS NOT NULL AS present").fetchone()["present"]:
+            return fallback
+        foreign_suppliers = {c.supplier_id for _, c in meta if c.currency != "RUB"}
+        if not domestic or any(
+            c.supplier_id in foreign_suppliers or not _native_rub(row, c)
+            or row.get("import_evidence") or row.get("legacy_price_evidence")
+            for row, c in domestic
+        ):
+            return fallback
+        if any(reference_fx(conn, code, now) is not None for code in {c.currency for c in foreign}):
+            return fallback
+    group = domestic
     decision, _ = financial_decision(conn, master_id, group, now, all_required=True)
     if not decision: return fallback
     chosen = decision["candidate"]
