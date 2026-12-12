@@ -930,9 +930,16 @@ def _connector_db_response(dataset, payload, request_bytes):
             error_code="internal_error"
             LOG.error("Ошибка Creatium connector: %s",type(exc).__name__)
             response=JSONResponse(status_code=500,content=ApiError(error_code,"Внутренняя ошибка сервиса",status=500).to_dict())
-        conn.execute("""INSERT INTO connector_requests(dataset,status_code,row_count,request_bytes,
-            response_bytes,duration_ms,error_code) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-            (dataset,response.status_code,row_count,request_bytes,len(response.body),round((time.monotonic()-started)*1000,3),error_code))
+        audit_sql = """INSERT INTO connector_requests(dataset,status_code,row_count,request_bytes,
+            response_bytes,duration_ms,error_code) VALUES (%s,%s,%s,%s,%s,%s,%s)"""
+        audit_args = (dataset,response.status_code,row_count,request_bytes,len(response.body),
+                      round((time.monotonic()-started)*1000,3),error_code)
+        if getattr(conn,"read_only",False) is True:
+            # Отдельный технический канал журнала, у reader остаётся только чтение.
+            with connect() as audit_conn:
+                audit_conn.execute(audit_sql,audit_args)
+        else:
+            conn.execute(audit_sql,audit_args)
         return response
 
 

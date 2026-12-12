@@ -35,6 +35,15 @@ def scope_snapshot(conn, master_id, supplier_id, now, *, lock=False):
         r["state"] != "NORMAL" or r["policy_id"] is None or r["policy_id"] != r["current_policy_id"] for r in rows
     ):
         return None
+    for row in rows:
+        audited = conn.execute("""SELECT 1 FROM fx.fx_initial_audit audit
+          JOIN fx.fx_initial_preview preview USING(scope_id)
+          JOIN fx.fx_initial_coverage c USING(scope_id)
+          WHERE audit.scope_id=%s AND c.expires_at>%s AND c.coverage_digest=preview.coverage_digest
+            AND preview.control_digest=fx.initial_control_digest(audit.scope_id)""",
+          (row["id"],now)).fetchone()
+        if audited is None:
+            return None
     policy = policy_vector(conn, supplier_id, rows, lock=lock)
     if policy is None:
         return None
@@ -74,7 +83,7 @@ def policy_vector(conn, supplier_id, rows, *, lock=False):
     return vector, members
 
 
-def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
+def live_financial_proof(conn, master_id, calculation_id, now, *, lock=False):
     decision, _, receipts = load_batch_decision(conn,master_id,now,lock=lock)
     if decision is None:
         return None
@@ -98,38 +107,65 @@ def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
         or record["calculated_price"] != record["retail_price"] or record["retail_price"] != decision["retail"]
         or record["explanation"].get("financial_snapshot_v2") != snapshot):
         return None
+    return chosen, decision["retail"], _digest({"input":record["input_digest"],
+                                                "procurement":record["dependency_digest"]}), receipt
+
+
+def _live_proof(conn, master_id, calculation_id, now, *, lock=False):
+    base = live_financial_proof(conn, master_id, calculation_id, now, lock=lock)
+    if base is None:
+        return None
+    chosen, price, financial_digest, receipt = base
     scope = scope_snapshot(conn,master_id,chosen.supplier_id,now,lock=lock)
     if scope is None:
         return None
     versions, policy_digest = scope
-    return chosen, decision["retail"], versions, _digest({"policy":policy_digest,"input":record["input_digest"],
-                                                          "procurement":record["dependency_digest"]})
+    return chosen, price, versions, _digest({"policy":policy_digest,"financial":financial_digest}), receipt
 
 
-def activate_calculation(master_id, calculation_id):
+def activate_calculation(master_id, calculation_id, *, principal_connection=None):
     """Транзакционный кандидат. Никаких переходов risk_state или выдачи разрешения."""
     from creatium_connector import _eligible_offers, product_eligibility
 
     require_test_target()
-    with connect(purpose="integration", repeatable_read=True) as conn:
+    if principal_connection is not None:
+        from psycopg import IsolationLevel
+
+        # В READ COMMITTED следующий запрос после definer lock получает
+        # снимок после любого блокирующего commit, а не до ожидания.
+        principal_connection.isolation_level = IsolationLevel.READ_COMMITTED
+    with (connect(purpose="integration",repeatable_read=True) if principal_connection is None
+          else principal_connection) as conn:
         # Берём до первого чтения также блокировку финансовых входов от
         # конкурентного изменения. Консервативно для одноразового кандидата.
-        conn.execute("""LOCK TABLE fx.fx_publication_candidate,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
-                     fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
-                     public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
-                     public.suppliers,public.master_categories,public.master_product_categories,
-                     public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE""")
-        conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
+        from psycopg.errors import UndefinedTable
+
+        if principal_connection is not None:
+            # Эта ветвь только для изолированного авторизованного principal.
+            conn.execute("SELECT fx.lock_publication_candidate(%s)",(master_id,))
+        else:
+            try:
+                with conn.transaction():
+                    conn.execute("""LOCK TABLE fx.fx_publication_candidate,fx.fx_initial_coverage,fx.fx_independent_procurement,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+                                 fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
+                                 public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
+                                 public.suppliers,public.master_categories,public.master_product_categories,
+                                 public.supplier_category_mappings,public.product_match_decisions,public.publisher_settings IN SHARE MODE""")
+            except UndefinedTable:
+                return False
+            conn.execute("SELECT id FROM public.master_products WHERE id=%s FOR UPDATE", (master_id,)).fetchone()
         now = datetime.now(timezone.utc)
-        proof = _live_proof(conn,master_id,calculation_id,now,lock=True)
+        proof = _live_proof(conn,master_id,calculation_id,now,lock=principal_connection is None)
         if proof is None:
             return False
-        chosen, price, versions, digest = proof
+        chosen, price, versions, digest, receipt = proof
         # Проверки доступа товара применяются независимо от денежного доказательства.
         eligibility_rows = _eligible_offers(conn,master_id,now)
         allowed = {r["offer_id"] for r in eligibility_rows}
-        if _mixed_eligible(conn,eligibility_rows):
+        independence = _independence_digest(conn,chosen,eligibility_rows,now,receipt["id"],receipt["batch_digest"])
+        if independence is None:
             return False
+        digest = _digest({"scope_financial":digest,"independence":independence})
         if chosen.offer_id not in allowed:
             return False
         checks = product_eligibility(conn,master_id)
@@ -160,15 +196,38 @@ def activate_calculation(master_id, calculation_id):
         return True
 
 
-def _mixed_eligible(conn, offers):
-    # Неподтверждённая валютная альтернатива остаётся смешанной, даже
-    # если её цена уже отфильтрована Pricing как устаревшая.
+def _independence_digest(conn, chosen, offers, now, receipt_id, source_digest):
     ids = [row["offer_id"] for row in offers]
-    return conn.execute("""
-        SELECT EXISTS(SELECT 1 FROM public.supplier_offer_prices
-          WHERE offer_id=ANY(%s) AND price_type IN ('order','price_list')
-            AND currency IS NOT NULL AND currency<>'RUB' AND amount>0) AS mixed
-    """, (ids,)).fetchone()["mixed"]
+    foreign = conn.execute("""
+        SELECT DISTINCT p.offer_id,p.currency,sp.supplier_id,p.id AS price_id,p.observed_at,p.amount
+          FROM public.supplier_offer_prices p JOIN public.supplier_offers o ON o.id=p.offer_id
+          JOIN public.supplier_products sp ON sp.id=o.supplier_product_id
+         WHERE p.offer_id=ANY(%s) AND p.price_type IN ('order','price_list')
+           AND p.currency IS NOT NULL AND p.currency<>'RUB' AND p.amount>0
+    """, (ids,)).fetchall()
+    if not foreign:
+        return _digest({"mixed":[]})
+    declarations = conn.execute("""SELECT * FROM fx.fx_independent_procurement
+       WHERE offer_id=ANY(%s) AND expires_at>%s""",(ids,now)).fetchall()
+    by_offer = {row["offer_id"]:row for row in declarations}
+    domestic = by_offer.get(chosen.offer_id)
+    if not domestic or domestic["receipt_id"] != receipt_id or domestic["source_digest"] != source_digest:
+        return None
+    disjoint_fields = ("procurement_group","settlement_group","pricing_group","contract_group","source_digest")
+    if not all(
+        row["supplier_id"] != chosen.supplier_id and row["offer_id"] in by_offer
+        and by_offer[row["offer_id"]]["exposure_currency"] == row["currency"]
+        and by_offer[row["offer_id"]]["foreign_price_id"] == row["price_id"]
+        and by_offer[row["offer_id"]]["foreign_observed_at"] == row["observed_at"]
+        and by_offer[row["offer_id"]]["foreign_amount"] == row["amount"]
+        and all(domestic[key] != by_offer[row["offer_id"]][key] for key in disjoint_fields)
+        for row in foreign
+    ):
+        return None
+    return _digest({"mixed":[
+        {key:str(value) for key,value in by_offer[oid].items()}
+        for oid in sorted({chosen.offer_id,*(row["offer_id"] for row in foreign)})
+    ]})
 
 
 def read_activated_price(conn, master_id, offers, now, prices):
@@ -185,13 +244,17 @@ def read_activated_price(conn, master_id, offers, now, prices):
         with conn.transaction():
             state = conn.execute("""SELECT active_calculation_id,target_vector_digest FROM fx.fx_calculation_states
                WHERE master_product_id=%s AND sale_currency='RUB' AND state='CURRENT'""", (master_id,)).fetchone()
-            if state is None or _mixed_eligible(conn,offers):
+            if state is None:
                 return None
             calc = state["active_calculation_id"]
             proof = _live_proof(conn,master_id,calc,now)
             if proof is None:
                 return None
-            chosen, price, versions, digest = proof
+            chosen, price, versions, digest, receipt = proof
+            independence = _independence_digest(conn,chosen,offers,now,receipt["id"],receipt["batch_digest"])
+            if independence is None:
+                return None
+            digest = _digest({"scope_financial":digest,"independence":independence})
             actual = conn.execute("""SELECT scope_id,generation,incident_epoch,policy_id
                FROM fx.fx_context_scope_versions WHERE calculation_id=%s ORDER BY scope_id""", (calc,)).fetchall()
             if digest != state["target_vector_digest"] or [tuple(r.values()) for r in actual] != versions:
