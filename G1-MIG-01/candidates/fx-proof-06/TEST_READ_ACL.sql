@@ -21,4 +21,4 @@ GRANT SELECT ON public.publisher_settings,public.master_products,public.master_c
 GRANT EXECUTE ON FUNCTION fx.initial_control_digest(bigint),fx.lock_publication_candidate(bigint) TO fx_initial_activator;
 GRANT INSERT, UPDATE ON fx.fx_calculation_states,public.master_product_prices TO fx_initial_activator;
 GRANT INSERT ON fx.fx_context_scope_versions,public.master_product_price_history TO fx_initial_activator;
-GRANT USAGE ON SEQUENCE public.master_product_price_history_id_seq TO fx_initial_activator;
+GRANT USAGE ON SEQUENCE public.master_product_prices_id_seq, public.master_product_price_history_id_seq TO fx_initial_activator;

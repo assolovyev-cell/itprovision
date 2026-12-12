@@ -213,7 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           cd G1-MIG-01/candidates/fx-proof-06
-          echo "2c57ec17fc7152203d57d5c631c7b42a4b3a3e2488c345e34aefe51a4579fc8b  SHA256SUMS.txt" | sha256sum -c -
+          echo "3b502e426d7172c81cc28a0cbe45a0cd1b44b601d1fce4c7f0d6827a7ce0a883  SHA256SUMS.txt" | sha256sum -c -
           sha256sum -c SHA256SUMS.txt
           psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -f TEST_ROLES.psql
       - name: Run isolated FX regression

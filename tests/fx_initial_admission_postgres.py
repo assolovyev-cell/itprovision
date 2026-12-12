@@ -180,6 +180,18 @@ class InitialAdmissionPostgres(unittest.TestCase):
         for key in (global_key,rub_key,supplier_key,pair_key):
             admit(key)
         admit(product_key,calc)
+        with self.subTest("IA09 activation rollback after pointer and price"):
+            with connect() as conn:
+                conn.execute("REVOKE USAGE ON SEQUENCE public.master_product_price_history_id_seq FROM fx_initial_activator")
+            try:
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                    activate(master,calc)
+            finally:
+                with connect() as conn:
+                    conn.execute("GRANT USAGE ON SEQUENCE public.master_product_price_history_id_seq TO fx_initial_activator")
+                    for relation in ("fx.fx_calculation_states","public.master_product_prices","public.master_product_price_history"):
+                        self.assertIsNone(conn.execute(f"SELECT 1 FROM {relation} WHERE master_product_id=%s",
+                                                        (master,)).fetchone())
         self.assertTrue(activate(master,calc))
 
         with self.subTest("IA02 / IA03 / IA06 / IA08 / IA09"):
