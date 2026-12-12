@@ -222,6 +222,9 @@ class InitialAdmissionPostgres(unittest.TestCase):
              (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry))
         usd_key = scope("CURRENCY",currency="USD")
         admit(usd_key)
+        mixed_calc = stage_batch_price(master)
+        self.assertIsNotNone(mixed_calc)
+        self.assertTrue(activate_calculation(master,mixed_calc))
         with connect() as conn:
             self.assertTrue(block_scope(conn,usd_key,1,0,"8"*64,"synthetic-ci"))
         with self.subTest("T65 / IA11"):

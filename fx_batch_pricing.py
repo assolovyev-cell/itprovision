@@ -57,6 +57,8 @@ def load_batch_decision(conn, master_id, now, *, lock=False):
           JOIN public.supplier_offer_prices live ON live.id=c.legacy_price_id
          WHERE p.master_product_id=%s AND live.observed_at=r.observed_at
            AND live.amount=round(r.raw_amount,6) AND live.currency='RUB'
+           AND r.original_currency='RUB' AND version.formula_type='IDENTITY'
+           AND version.exposure_kind='PURE_RUB' 
            AND r.observed_at<=%s AND r.observed_at>%s-make_interval(secs=>version.ttl_seconds)
          ORDER BY r.offer_id,r.price_type
          FOR SHARE OF c,ptr,profile,version,o,p,live,s

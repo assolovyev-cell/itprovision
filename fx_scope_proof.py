@@ -151,8 +151,10 @@ def activate_calculation(master_id, calculation_id):
         # Проверки доступа товара применяются независимо от денежного доказательства.
         eligibility_rows = _eligible_offers(conn,master_id,now)
         allowed = {r["offer_id"] for r in eligibility_rows}
-        if not _mixed_safe(conn,chosen,eligibility_rows,now,receipt["id"],receipt["batch_digest"]):
+        independence = _independence_digest(conn,chosen,eligibility_rows,now,receipt["id"],receipt["batch_digest"])
+        if independence is None:
             return False
+        digest = _digest({"scope_financial":digest,"independence":independence})
         if chosen.offer_id not in allowed:
             return False
         checks = product_eligibility(conn,master_id)
@@ -183,7 +185,7 @@ def activate_calculation(master_id, calculation_id):
         return True
 
 
-def _mixed_safe(conn, chosen, offers, now, receipt_id, source_digest):
+def _independence_digest(conn, chosen, offers, now, receipt_id, source_digest):
     ids = [row["offer_id"] for row in offers]
     foreign = conn.execute("""
         SELECT DISTINCT p.offer_id,p.currency,sp.supplier_id
@@ -193,20 +195,25 @@ def _mixed_safe(conn, chosen, offers, now, receipt_id, source_digest):
            AND p.currency IS NOT NULL AND p.currency<>'RUB' AND p.amount>0
     """, (ids,)).fetchall()
     if not foreign:
-        return True
+        return _digest({"mixed":[]})
     declarations = conn.execute("""SELECT * FROM fx.fx_independent_procurement
        WHERE offer_id=ANY(%s) AND expires_at>%s""",(ids,now)).fetchall()
     by_offer = {row["offer_id"]:row for row in declarations}
     domestic = by_offer.get(chosen.offer_id)
     if not domestic or domestic["receipt_id"] != receipt_id or domestic["source_digest"] != source_digest:
-        return False
+        return None
     disjoint_fields = ("procurement_group","settlement_group","pricing_group","source_digest")
-    return all(
+    if not all(
         row["supplier_id"] != chosen.supplier_id and row["offer_id"] in by_offer
         and by_offer[row["offer_id"]]["exposure_currency"] == row["currency"]
         and all(domestic[key] != by_offer[row["offer_id"]][key] for key in disjoint_fields)
         for row in foreign
-    )
+    ):
+        return None
+    return _digest({"mixed":[
+        {key:str(value) for key,value in by_offer[oid].items()}
+        for oid in sorted({chosen.offer_id,*(row["offer_id"] for row in foreign)})
+    ]})
 
 
 def read_activated_price(conn, master_id, offers, now, prices):
@@ -230,8 +237,10 @@ def read_activated_price(conn, master_id, offers, now, prices):
             if proof is None:
                 return None
             chosen, price, versions, digest, receipt = proof
-            if not _mixed_safe(conn,chosen,offers,now,receipt["id"],receipt["batch_digest"]):
+            independence = _independence_digest(conn,chosen,offers,now,receipt["id"],receipt["batch_digest"])
+            if independence is None:
                 return None
+            digest = _digest({"scope_financial":digest,"independence":independence})
             actual = conn.execute("""SELECT scope_id,generation,incident_epoch,policy_id
                FROM fx.fx_context_scope_versions WHERE calculation_id=%s ORDER BY scope_id""", (calc,)).fetchall()
             if digest != state["target_vector_digest"] or [tuple(r.values()) for r in actual] != versions:
