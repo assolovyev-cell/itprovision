@@ -119,7 +119,9 @@ jobs:
         env:
           ITPROVISION_FINANCE_DISPOSABLE_SCHEMA: 7dd3fdf5e9e3b604c04e6b6dab525a15ddb30cd381dc3e5dbfaa78d314bbae32
         run: python -m tests.install_finance_test_schema
-2541
+      - name: MVP HTTP smoke (RUB and stale FX)
+        run: python -m unittest -v tests.mvp_e2e_smoke
+
   finance-migration-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 12
