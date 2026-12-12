@@ -1,0 +1,15 @@
+# G1-F51-PG16 Readiness Review r01
+
+2026-12-12. STATIC_REVIEW_ONLY / RUNTIME_BLOCKED. Issue #41. Исходный commit d754514e43448a58cf0a1f67c690410749eee82a; SQL SHA-256 23b71f6783d2a94d32b94dd0bdb8051e03de537cbfcd88fdfea74dbc97e1a188. Разрешение владельца — только статическая подготовка. Никакого SQL, parser, Docker, CI, испытаний, подключения к БД, изменения Backend или миграций.
+
+## Фактическая сверка
+- Найден эталон G1_MIGRATION_SHA256_2.15.30.txt в Library, оригинал вложен. Все 10 SHA-256 из него совпали с прочитанным UTF-8 содержимым файлов migrations/001–010 на указанном commit. Перечень migrations содержит ровно эти 10 SQL-файлов. Это проверка содержимого GitHub, не runtime fingerprint.
+- Предыдущий readback четырёх файлов CANDIDATE_SHA256SUMS.txt: 4/4 PASS. SQL из архива отдельно сопоставляется с его исходным SHA-256. Исторический commit не изменён; кандидат вне migrations. Workflows на исходном candidate commit отсутствовали. Новый PR не открывать: pull_request запускает PG16.
+- Полный первичный Interim, утверждённый G1_SCHEMA_FINGERPRINT_CONTRACT_001_010_2.15.30.md и матрица fingerprint в доступном поиске не подтверждены. Не объявлять новый черновик их заменой. Фактическая среда, owners/default grants, серверная версия и PRE/POST catalog visibility NOT CHECKED.
+
+## Проект PRE/POST (только для F5.1, не исполняемый verifier)
+PRE: точный одобренный baseline, каталог/ledger соответствуют его fingerprint; public.master_products.id — bigint PK; отсутствие всех объектов нового кандидата, включая sequence, function, triggers и их имена; одобренный owner и инвентаризация effective/default grants. Любая неизвестность/коллизия/drift — STOP.
+POST: две новые таблицы с полями и CHECK/PK/UK/FK точно из STORAGE_CANDIDATE.DRAFT.sql; обе master FK RESTRICT, composite current-event FK RESTRICT; identity sequence master_product_quote_mode_events_id_seq; функция mpqm_reject_event_mutation SECURITY INVOKER, search_path pg_catalog; два BEFORE triggers UPDATE/DELETE и TRUNCATE; REVOKE PUBLIC на новые объекты, без runtime grants. Обе таблицы пусты до fixture. Исторические объекты и ledger неизменны. Проверить actual catalog metadata, validated constraints, owners, privileges и function/trigger definitions. Отсутствие runtime grants и writer намеренно: FK не обеспечивает последнюю ревизию, непрерывность истории, actor/time, CAS или eligibility. Retention, master merge/delete, порядок блокировок и Publisher snapshot/cache OPEN.
+
+## Испытания и следующий gate
+ST01–ST12 и Q01–Q12 — NOT RUN. Структурный PG16 gate не является функциональной приёмкой. До первого SQL необходимы независимый статический review, точный approved baseline PRE/POST contract, подтверждённый disposable PG16 target/roles, разрешение на конкретный commit, SHA и набор действий ST. Не запускать общий CI/migrate. Не подменять отсутствие проверки статусом PASS. Исторические 011–014/pinned неизменны этим этапом, не считать их утверждёнными миграциями. Issue #23, B09/F5.1 и production остаются OPEN; готовность не пересчитана.
