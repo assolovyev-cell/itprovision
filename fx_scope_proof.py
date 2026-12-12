@@ -63,6 +63,8 @@ def policy_vector(conn, supplier_id, rows, *, lock=False):
             data = json.loads(rec["payload"],parse_float=Decimal)
             actual_family = "poll."+data["source_kind"] if family == "poll" else family
             values = {k:v for k,v in data.items() if k in FAMILIES[actual_family]}
+            if family == "poll":
+                values["interval_seconds"] = data["poll_seconds"]
             versions.append(PolicyVersion(scope["supplier_id"], scope["currency"], actual_family,rec["revision"],values))
             members.append((actual_family,rec["scope_id"],rec["id"],rec["revision"],data["digest"]))
     try:
