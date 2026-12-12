@@ -49,3 +49,110 @@ class FXCandidatePostgres(unittest.TestCase):
                                           (scope,)).fetchone()["generation"], 1)
             replayed = block_scope(conn, scope, 1, 1, "d"*64, "test-replay")
             self.assertFalse(replayed)
+
+    def test_worker_lost_lease_and_retry(self):
+        import subprocess
+        import sys
+
+        from fx_jobs import claim, finish, heartbeat, retry
+
+        require_test_target()
+        with connect(purpose="integration") as conn:
+            scope = conn.execute("""INSERT INTO fx.fx_scopes(scope_type,currency)
+              VALUES ('CURRENCY','EUR') RETURNING id""").fetchone()["id"]
+            policy = conn.execute("""INSERT INTO fx.fx_risk_policy_versions(scope_id,revision,digest,created_by)
+              VALUES (%s,1,%s,'ci') RETURNING id""", (scope, "e"*64)).fetchone()["id"]
+            conn.execute("INSERT INTO fx.fx_risk_states(scope_id,policy_id) VALUES (%s,%s)", (scope, policy))
+            conn.execute("""INSERT INTO fx.fx_jobs(scope_id,generation,job_type)
+              VALUES (%s,0,'FX_RECALCULATE')""", (scope,))
+        child_code = """
+from db import connect, require_test_target
+from fx_jobs import claim, heartbeat
+import time
+
+require_test_target()
+with connect(purpose="integration") as conn:
+    job = claim(conn, 60)
+    if not heartbeat(conn, job["id"], job["lease_token"], 60):
+        raise RuntimeError("FX heartbeat rejected")
+print("LEASE_COMMITTED", flush=True)
+time.sleep(60)
+"""
+        import tempfile
+        import time
+
+        with tempfile.TemporaryFile() as output:
+            with subprocess.Popen([sys.executable, "-c", child_code], stdout=output) as child:
+                try:
+                    deadline = time.monotonic() + 10
+                    while child.poll() is None and time.monotonic() < deadline:
+                        output.seek(0)
+                        if output.read() == b"LEASE_COMMITTED\n":
+                            break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("child did not commit its job lease")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(timeout=5)
+        with connect(purpose="integration") as conn:
+            first = conn.execute("""SELECT id,lease_token FROM fx.fx_jobs
+              WHERE scope_id=%s AND status='running'""", (scope,)).fetchone()
+            self.assertIsNotNone(first)
+        with connect(purpose="integration") as conn:
+            self.assertIsNone(claim(conn, 10))
+            conn.execute("UPDATE fx.fx_jobs SET lease_until=clock_timestamp() WHERE id=%s", (first["id"],))
+            second = claim(conn, 10)
+            self.assertEqual(second["attempts"], 2)
+            self.assertNotEqual(second["lease_token"], first["lease_token"])
+            self.assertFalse(heartbeat(conn, first["id"], first["lease_token"], 10))
+            self.assertFalse(finish(conn, first["id"], first["lease_token"], incident_epoch=0, policy_id=policy))
+            self.assertTrue(retry(conn, second["id"], second["lease_token"]))
+            self.assertIsNone(claim(conn, 10))
+            conn.execute("UPDATE fx.fx_jobs SET run_after=clock_timestamp() WHERE id=%s", (first["id"],))
+            third = claim(conn, 10)
+            self.assertEqual(third["attempts"], 3)
+            conn.execute("UPDATE fx.fx_risk_states SET generation=1 WHERE scope_id=%s", (scope,))
+            self.assertFalse(finish(conn, third["id"], third["lease_token"], incident_epoch=third["incident_epoch"], policy_id=third["policy_id"]))
+            self.assertTrue(retry(conn, third["id"], third["lease_token"]))
+            self.assertEqual(conn.execute("SELECT status FROM fx.fx_jobs WHERE id=%s",
+                                          (third["id"],)).fetchone()["status"], "failed")
+
+    def test_single_claim_and_fence_incident_epoch_and_policy(self):
+        from fx_jobs import claim, finish, heartbeat
+
+        require_test_target()
+        with connect(purpose="integration") as conn:
+            scope = conn.execute("""INSERT INTO fx.fx_scopes(scope_type,currency)
+                VALUES ('CURRENCY','CNY') RETURNING id""").fetchone()["id"]
+            policy = conn.execute("""INSERT INTO fx.fx_risk_policy_versions(scope_id,revision,digest,created_by)
+                VALUES (%s,1,%s,'ci') RETURNING id""", (scope, "f"*64)).fetchone()["id"]
+            conn.execute("INSERT INTO fx.fx_risk_states(scope_id,policy_id) VALUES (%s,%s)", (scope, policy))
+            conn.execute("INSERT INTO fx.fx_jobs(scope_id,generation,job_type) VALUES (%s,0,'FX_RECALCULATE')", (scope,))
+
+        def attempt(_):
+            with connect(purpose="integration") as conn:
+                return claim(conn, 60)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            job, = [result for result in pool.map(attempt, (1, 2)) if result is not None]
+
+        def complete(conn):
+            return finish(conn, job["id"], job["lease_token"], incident_epoch=job["incident_epoch"],
+                          policy_id=job["policy_id"])
+
+        with connect(purpose="integration") as conn:
+            initial = conn.execute("SELECT lease_until FROM fx.fx_jobs WHERE id=%s", (job["id"],)).fetchone()
+            self.assertTrue(heartbeat(conn, job["id"], job["lease_token"], 120))
+            renewed = conn.execute("SELECT lease_until FROM fx.fx_jobs WHERE id=%s", (job["id"],)).fetchone()
+            self.assertGreater(renewed["lease_until"], initial["lease_until"])
+            conn.execute("UPDATE fx.fx_risk_states SET incident_epoch=1 WHERE scope_id=%s", (scope,))
+            self.assertFalse(complete(conn))
+            replacement = conn.execute("""INSERT INTO fx.fx_risk_policy_versions(scope_id,revision,digest,created_by)
+                VALUES (%s,2,%s,'ci') RETURNING id""", (scope, "a"*64)).fetchone()["id"]
+            conn.execute("UPDATE fx.fx_risk_states SET incident_epoch=0,policy_id=%s WHERE scope_id=%s",
+                         (replacement, scope))
+            self.assertFalse(complete(conn))
+            self.assertEqual(conn.execute("SELECT status FROM fx.fx_jobs WHERE id=%s",
+                                          (job["id"],)).fetchone()["status"], "running")
