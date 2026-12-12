@@ -5,7 +5,7 @@ import re
 from db import connect, jsonb
 
 
-def _import_supplier(adapter, shipment_city: str, *, environment="test", config=None, sync_job_id=None, fx_batch=None):
+def _import_supplier(adapter, shipment_city: str, *, environment="test", config=None, sync_job_id=None, fx_batch=None, batch_connection=None):
     # Получаем и валидируем полный ответ ДО открытия транзакции записи.
     started_at = datetime.now(timezone.utc)
     categories = tuple(adapter.get_categories())
@@ -50,7 +50,7 @@ def _import_supplier(adapter, shipment_city: str, *, environment="test", config=
             if price.amount is not None and not price.currency:
                 raise ValueError("У цены отсутствует валюта")
 
-    with connect() as conn:
+    with (connect() if batch_connection is None else batch_connection) as conn:
         supplier = conn.execute("""
           INSERT INTO suppliers(code,name,adapter_code,environment,config)
           VALUES (%s,%s,%s,%s,%s)

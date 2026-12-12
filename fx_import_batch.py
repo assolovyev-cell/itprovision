@@ -40,7 +40,7 @@ class _PinnedSyntheticAdapter(OcsAdapter):
                      for row in super().get_offers(category_ids,city))
 
 
-def import_pinned_api_batch(fetch, city):
+def import_pinned_api_batch(fetch, city, *, batch_connection=None):
     """fetch возвращает исходные байты ответа. Допуск digest проверяется в БД."""
     from importer import _import_supplier
 
@@ -51,7 +51,7 @@ def import_pinned_api_batch(fetch, city):
     source = _FetchedOCS(payload)
     adapter = _PinnedSyntheticAdapter(source)
     adapter.observed_at = datetime.fromisoformat(source.payload["observed_at"])
-    return _import_supplier(adapter, city, fx_batch=sha256(payload).hexdigest())
+    return _import_supplier(adapter, city, fx_batch=sha256(payload).hexdigest(), batch_connection=batch_connection)
 
 
 def begin_batch(conn, digest, supplier_id, city, observed_at):
