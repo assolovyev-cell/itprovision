@@ -136,6 +136,8 @@ class BatchPostgres(unittest.TestCase):
         conflict = deepcopy(payload)
         conflict["rows"][-1]["price"]["order"]["value"] = "123"
         prepare(conflict,"/conflict",admit=False)
+        with self.assertRaises(psycopg.errors.UniqueViolation):
+            prepare(conflict,"/conflict",admit=True)
         with self.assertRaisesRegex(ValueError,"not admitted"):
             run("/conflict")
         self.assertEqual(counts(),initial)
@@ -194,6 +196,18 @@ class BatchPostgres(unittest.TestCase):
                 conn.execute("DROP FUNCTION fx.ci_fail_calculation_context()")
         calc = stage_batch_price(master)
         self.assertIsNotNone(calc)
+        with connect() as conn:
+            has_scope_candidate = conn.execute("""SELECT to_regclass(
+              'fx.fx_publication_candidate') IS NOT NULL AS installed""").fetchone()["installed"]
+        if has_scope_candidate:
+            from fx_scope_proof import activate_calculation
+
+            self.assertFalse(activate_calculation(master,calc))
+            with connect() as conn:
+                self.assertIsNone(conn.execute("SELECT 1 FROM fx.fx_calculation_states "
+                                               "WHERE master_product_id=%s",(master,)).fetchone())
+                self.assertIsNone(conn.execute("SELECT 1 FROM fx.fx_context_scope_versions "
+                                               "WHERE calculation_id=%s",(calc,)).fetchone())
         with connect() as conn:
             row = conn.execute("""SELECT c.retail_price,c.explanation,x.procurement_snapshot_id
                FROM pricing_calculations c JOIN fx.fx_calculation_contexts x ON x.calculation_id=c.id

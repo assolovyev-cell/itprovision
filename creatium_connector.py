@@ -139,7 +139,7 @@ def _request_offer(rows):
 # Only a calculation linked to the active row and matching the current inputs is public.
 # Aliases kept internal; not part of any Creatium dataset.
 _RETAIL_SQL = """SELECT pp.master_product_id,pp.selected_offer_id,pp.retail_price,
-        pc.retail_price AS calculation_retail_price,pc.procurement_price,pc.rule_id,pc.explanation
+        pc.retail_price AS calculation_retail_price,pc.procurement_price,pc.rule_id,pc.explanation,pp.calculation_id
         FROM master_product_prices pp JOIN pricing_calculations pc ON pc.id=pp.calculation_id
           AND pc.master_product_id=pp.master_product_id AND pc.currency=pp.currency
           AND pc.selected_offer_id=pp.selected_offer_id AND pc.selected_supplier_id=pp.selected_supplier_id
@@ -162,7 +162,9 @@ def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: da
     if fx_schema_present is None:
         fx_schema_present = _fx_schema_present(conn)
     if fx_schema_present:
-        return fallback
+        from fx_scope_proof import read_activated_price
+
+        return read_activated_price(conn,master_id,rows,now,retail_prices) or fallback
     _, meta = _load_candidates(conn, master_id, now)
     eligible = {r["offer_id"]:r for r in rows}
     current = [(row, candidate) for row, candidate in meta if candidate.offer_id in eligible]

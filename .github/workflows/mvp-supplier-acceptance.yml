@@ -129,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [worker, publisher, writer-1, writer-2, batch-1, batch-2]
+        suite: [worker, publisher, writer-1, writer-2, batch-1, batch-2, scope-1, scope-2]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -186,7 +186,7 @@ jobs:
           psql -X -h localhost -U itprovision -d itprovision_test -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON DATABASE itprovision_test FROM itprovision_test_runner'
 
       - name: Provision isolated writer and reader
-        if: startsWith(matrix.suite, 'writer-') || startsWith(matrix.suite, 'batch-')
+        if: startsWith(matrix.suite, 'writer-') || (startsWith(matrix.suite, 'batch-') || startsWith(matrix.suite, 'scope-'))
         env:
           PGPASSWORD: ci_ephemeral_admin_only
         run: |
@@ -197,7 +197,7 @@ jobs:
           GRANT CONNECT ON DATABASE itprovision_test TO fx_proof_writer, fx_proof_reader;
           SQL
       - name: Install batch candidate and isolated ACL
-        if: startsWith(matrix.suite, 'batch-')
+        if: (startsWith(matrix.suite, 'batch-') || startsWith(matrix.suite, 'scope-'))
         env:
           PGPASSWORD: ci_ephemeral_admin_only
           ITPROVISION_FX_WRITER_SHA256: a35121438d58f6bed34b3ce40d7faff39c72f8731146e9e096a9a72236ff902a
@@ -209,6 +209,7 @@ jobs:
       - name: Run isolated FX regression
         env:
           FX_SUITE: ${{ matrix.suite }}
+          ITPROVISION_FX_SCOPE_SHA256: 2ed555c7ae69f074f6fcaa354327ba4298a7a244ab5e7a3cd913d3b5c3eb9f93
           ITPROVISION_FX_BATCH_SHA256: 9cda49f8e9078a827b25b748f897ad7a81532344985a59433f7bf76ef4528839
           FX_PROOF_WRITER_PASSWORD: ci_writer_only
           FX_PROOF_READER_PASSWORD: ci_reader_only
@@ -220,6 +221,7 @@ jobs:
             publisher) python -m unittest -v tests.fx_publisher_postgres ;;
             writer-1|writer-2) python -m tests.fx_trusted_writer_postgres -v ;;
             batch-1|batch-2) python -m tests.fx_batch_postgres -v ;;
+            scope-1|scope-2) python -m tests.fx_scope_postgres -v ;;
             *) exit 1 ;;
           esac
 

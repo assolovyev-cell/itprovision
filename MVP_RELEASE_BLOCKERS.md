@@ -10,18 +10,18 @@
 | MVP-B02 | Изоляция FX | HIGH | Прототип | FX | VERIFIED_WITHOUT_FX_SCHEMA | B01 | Подтвердить изоляцию при установленной fx | USD null, RUB unchanged, причина stale |
 | MVP-B03 | G1-DB-01 / точность | HIGH | MVP | Financial Manager | VERIFIED_SYNTHETIC_BATCH | Допуск реального источника | Сохранить exact raw при интеграции остальных адаптеров | Issue #17: 12/13/21/60 знаков, 61 отклонён, 100.13 из raw |
 | MVP-B04 | FX-POL-R01 / допуск источников | HIGH | Production FX | FX | OPEN | Решение владельца | Проверить происхождение и независимость | Утверждение допуска и интеграционные тесты |
-| MVP-B05 | FX-DB-14 / Resolved Vector | HIGH | MVP | PostgreSQL | OPEN | B03 | Связать вектор с расчётом | DB и Pricing tests |
+| MVP-B05 | FX-DB-14 / Resolved Vector | HIGH | MVP | PostgreSQL | VERIFIED_LIVE_RESOLVER_ONLY | L3 инициализация состояний | Подтвердить минимальные обязательные risk scope и начальный NORMAL | Доказанный 24-slot vector и T64 на том же контексте |
 | MVP-B06 | D2–D4 | HIGH | MVP | FX | OPEN | B05 | Реализовать подготовку и ручной допуск | Recovery E2E |
 | MVP-B07 | D4/E4 CAS | HIGH | MVP | Architect | OPEN | B06 | Проверить многоскоупный CAS | Конкурентные тесты |
 | MVP-B08 | E3 Worker | HIGH | MVP | Backend | VERIFIED_LEASE_ONLY | B05 и writer | Подключить атомарное сохранение результата | Crash recovery |
 | MVP-B09 | G1-F51-01 | HIGH | MVP | Backend | OPEN | B01 | Проверить постоянный quote override | ADMIN E2E, запрет обхода |
-| MVP-B10 | SEC-01 / Publisher | HIGH | MVP | Security | OPEN | Scope proof, B01/B02 | Подтвердить точный набор актуальных областей и T64–T67 | Positive baseline FX, затем PRODUCT block без обхода |
+| MVP-B10 | SEC-01 / Publisher | HIGH | MVP | Security | BLOCKED_POSITIVE_SCOPE_PROOF | Начальный NORMAL и доказуемая независимость | Решить L3 из SCOPE_APPLICABILITY.md | T64 baseline, T65 независимый USD, T66/T67 PRODUCT |
 | MVP-B11 | G1-MIG-01 / FX-DB-DRAFT-01 | HIGH | MVP | PostgreSQL | VERIFIED_DISPOSABLE_ONLY | Рабочие роли и lifecycle остаются открыты | Сохранить Gate и испытать роль реальной интеграции отдельно | Две PG16, nonowner ACL, startup reject |
 | MVP-B12 | PERF-COM-01 | MEDIUM | MVP | QA | OPEN | B01 | Прогнать реальные прайсы в закрытом контуре | Import benchmark |
 | MVP-B13 | UI-01 | HIGH | MVP | Frontend | OPEN | B09,B10 | Получить утверждённые эталоны | UI acceptance |
 | MVP-B14 | Creatium | HIGH | Production | QA | OPEN | B10,B13 | Проверить реальный контракт | Integration evidence |
 | MVP-B15 | Production readiness | HIGH | Production | DevOps | OPEN | B01–B14 | Отдельная приёмка | Решение владельца и evidence |
-| MVP-B16 | E5 атомарная передача Publisher | HIGH | MVP | Architect | OPEN | B07/B10 | Связать активацию с полным набором областей | Расчёт+context и rollback проверены отдельно, требуется Publisher E2E |
+| MVP-B16 | E5 атомарная передача Publisher | HIGH | MVP | Architect | OPEN | B05/B10 | Проверить успешную активацию и rollback на полном proof | T64 плюс конкурентная блокировка и отсутствие устаревшей цены |
 
 B01–B02: кандидат tests/mvp_e2e_smoke.py, commit 7a324dacc70c7d35d6bc2526f60811dd3d59818b; CI commit ce9481dad030fa94819b342125a09670879a16be. Результат нового теста NOT RUN на момент создания реестра. Исторический CI #48824152453 не доказывает прохождение нового теста.
 
@@ -71,3 +71,5 @@ FX-PROOF-01: B03/B05/B07/B08/B10/B11/B16 остаются открытыми д�
 ## FX-PROOF-04 / Issue #17
 
 Пакетный кандидат и трассировка P/W в [Draft PR #18](https://github.com/assolovyev-cell/itprovision/pull/18). Раздельные одноразовые PostgreSQL 16 для batch, writer, smoke, Finance и Supplier. T01–T75: основная матрица PR #12/#13 и её ограничения сохранены; T64–T67 остаются BLOCKED, поскольку полный scope proof и положительный baseline Publisher при fx отсутствуют. Не считать общий null подтверждением применимости PRODUCT. Файловый импорт и допуск реального API-источника остаются открытыми.
+
+FX-PROOF-05: [Draft PR #20](https://github.com/assolovyev-cell/itprovision/pull/20). Матрица применимости и точный L3-вопрос в SCOPE_APPLICABILITY.md; статус T64–T67 — BLOCKED. Прежняя трассировка P/W/T не переименована.
