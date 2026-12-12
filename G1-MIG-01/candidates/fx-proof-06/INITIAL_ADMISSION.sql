@@ -41,9 +41,16 @@ CREATE TABLE fx.fx_independent_procurement (
     procurement_group text NOT NULL,
     settlement_group text NOT NULL,
     pricing_group text NOT NULL,
+    contract_group text NOT NULL CHECK(length(btrim(contract_group))>0),
+    revision bigint NOT NULL DEFAULT 1 CHECK(revision>0),
+    foreign_price_id bigint REFERENCES public.supplier_offer_prices(id),
+    foreign_observed_at timestamptz,
+    foreign_amount numeric,
     exposure_currency char(3) NOT NULL REFERENCES fx.currencies(code),
     expires_at timestamptz NOT NULL CHECK(isfinite(expires_at)),
     CHECK ((exposure_currency='RUB')=(receipt_id IS NOT NULL)),
+    CHECK ((exposure_currency='RUB' AND num_nonnulls(foreign_price_id,foreign_observed_at,foreign_amount)=0)
+        OR (exposure_currency<>'RUB' AND num_nonnulls(foreign_price_id,foreign_observed_at,foreign_amount)=3)),
     CHECK (length(btrim(procurement_group))>0 AND length(btrim(settlement_group))>0 AND length(btrim(pricing_group))>0)
 );
 

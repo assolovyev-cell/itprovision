@@ -296,10 +296,18 @@ class InitialAdmissionPostgres(unittest.TestCase):
                JOIN supplier_products sp ON sp.id=o.supplier_product_id JOIN suppliers s ON s.id=sp.supplier_id
                WHERE s.code=%s""",(usd.supplier_code,)).fetchone()
             self.assertEqual(u["master_product_id"],master)
+            from currency_rates import CBR_CACHE_SOURCE,MOSCOW
+            conn.execute("""INSERT INTO currency_rates(currency,rate,source,as_of)
+                VALUES ('USD',92.12345,%s,%s)""",(CBR_CACHE_SOURCE,now.astimezone(MOSCOW).date()-timedelta(days=7)))
+            foreign = conn.execute("""SELECT id,observed_at,amount FROM supplier_offer_prices
+                WHERE offer_id=%s AND price_type='order'""",(u["id"],)).fetchone()
             conn.execute("""INSERT INTO fx.fx_independent_procurement
-             VALUES (%s,%s,%s,'rub-proc','rub-settle','rub-price','RUB',%s),
-                    (%s,NULL,%s,'usd-proc','usd-settle','usd-price','USD',%s)""",
-             (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry))
+             (offer_id,receipt_id,source_digest,procurement_group,settlement_group,pricing_group,
+              contract_group,exposure_currency,expires_at,foreign_price_id,foreign_observed_at,foreign_amount)
+             VALUES (%s,%s,%s,'rub-proc','rub-settle','rub-price','rub-contract','RUB',%s,NULL,NULL,NULL),
+                    (%s,NULL,%s,'usd-proc','usd-settle','usd-price','usd-contract','USD',%s,%s,%s,%s)""",
+             (rub["offer_id"],rub["id"],rub["payload_digest"],expiry,u["id"],"7"*64,expiry,
+              foreign["id"],foreign["observed_at"],foreign["amount"]))
         usd_key = scope("CURRENCY",currency="USD")
         admit(usd_key)
         mixed_calc = stage_batch_price(master)
@@ -314,9 +322,20 @@ class InitialAdmissionPostgres(unittest.TestCase):
             http_price(None,"request")
             with connect() as conn:
                 conn.execute("UPDATE fx.fx_independent_procurement SET pricing_group='usd-price' WHERE offer_id=%s",(u["id"],))
-        with connect() as conn:
-            self.assertTrue(block_scope(conn,product_key,1,0,"9"*64,"synthetic-ci"))
-        with self.subTest("T66 / IA05"):
+        race_calc = stage_batch_price(master)
+        self.assertIsNotNone(race_calc)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def block_product():
+            with connect() as conn:
+                return block_scope(conn,product_key,1,0,"9"*64,"synthetic-ci")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            blocking = pool.submit(block_product)
+            activating = pool.submit(activate,master,race_calc)
+            self.assertTrue(blocking.result(timeout=10))
+            self.assertIn(activating.result(timeout=10),(True,False))
+        with self.subTest("T66 / IA05 / IA08 concurrent block and activation"):
             http_price(None,"request")
             with self.login("service") as conn:
                 self.assertFalse(execute(conn,product_key,calculation_id=calc))

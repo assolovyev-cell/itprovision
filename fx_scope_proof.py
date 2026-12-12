@@ -193,7 +193,7 @@ def activate_calculation(master_id, calculation_id, *, principal_connection=None
 def _independence_digest(conn, chosen, offers, now, receipt_id, source_digest):
     ids = [row["offer_id"] for row in offers]
     foreign = conn.execute("""
-        SELECT DISTINCT p.offer_id,p.currency,sp.supplier_id
+        SELECT DISTINCT p.offer_id,p.currency,sp.supplier_id,p.id AS price_id,p.observed_at,p.amount
           FROM public.supplier_offer_prices p JOIN public.supplier_offers o ON o.id=p.offer_id
           JOIN public.supplier_products sp ON sp.id=o.supplier_product_id
          WHERE p.offer_id=ANY(%s) AND p.price_type IN ('order','price_list')
@@ -207,10 +207,13 @@ def _independence_digest(conn, chosen, offers, now, receipt_id, source_digest):
     domestic = by_offer.get(chosen.offer_id)
     if not domestic or domestic["receipt_id"] != receipt_id or domestic["source_digest"] != source_digest:
         return None
-    disjoint_fields = ("procurement_group","settlement_group","pricing_group","source_digest")
+    disjoint_fields = ("procurement_group","settlement_group","pricing_group","contract_group","source_digest")
     if not all(
         row["supplier_id"] != chosen.supplier_id and row["offer_id"] in by_offer
         and by_offer[row["offer_id"]]["exposure_currency"] == row["currency"]
+        and by_offer[row["offer_id"]]["foreign_price_id"] == row["price_id"]
+        and by_offer[row["offer_id"]]["foreign_observed_at"] == row["observed_at"]
+        and by_offer[row["offer_id"]]["foreign_amount"] == row["amount"]
         and all(domestic[key] != by_offer[row["offer_id"]][key] for key in disjoint_fields)
         for row in foreign
     ):
