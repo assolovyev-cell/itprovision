@@ -127,12 +127,13 @@ def activate_calculation(master_id, calculation_id):
         # Проверки доступа товара применяются независимо от денежного доказательства.
         eligibility_rows = _eligible_offers(conn,master_id,now)
         allowed = {r["offer_id"] for r in eligibility_rows}
-        if _mixed_eligible(conn,master_id,eligibility_rows,now):
+        if _mixed_eligible(conn,eligibility_rows):
             return False
         if chosen.offer_id not in allowed:
             return False
         checks = product_eligibility(conn,master_id)
-        if not checks["eligible"]:
+        settings = conn.execute("SELECT currency FROM public.publisher_settings WHERE id=1").fetchone()
+        if not checks["eligible"] or settings is None or settings["currency"].strip().upper() != "RUB":
             return False
         inserted = conn.execute("""INSERT INTO fx.fx_calculation_states
           (master_product_id,sale_currency,state,target_vector_digest,active_calculation_id)
@@ -158,18 +159,20 @@ def activate_calculation(master_id, calculation_id):
         return True
 
 
-def _mixed_eligible(conn, master_id, offers, now):
-    from pricing import _load_candidates
-
-    ids = {row["offer_id"] for row in offers}
-    _, meta = _load_candidates(conn,master_id,now)
-    # Отдельный допуск смешанного товара требует доказуемой независимости.
-    return any(c.offer_id in ids and c.currency != "RUB" for _,c in meta)
+def _mixed_eligible(conn, offers):
+    # Неподтверждённая валютная альтернатива остаётся смешанной, даже
+    # если её цена уже отфильтрована Pricing как устаревшая.
+    ids = [row["offer_id"] for row in offers]
+    return conn.execute("""
+        SELECT EXISTS(SELECT 1 FROM public.supplier_offer_prices
+          WHERE offer_id=ANY(%s) AND price_type IN ('order','price_list')
+            AND currency IS NOT NULL AND currency<>'RUB' AND amount>0) AS mixed
+    """, (ids,)).fetchone()["mixed"]
 
 
 def read_activated_price(conn, master_id, offers, now, prices):
     """Проверка заново в согласованном снимке запроса; нет записей или UPDATE."""
-    from psycopg.errors import InsufficientPrivilege, UndefinedTable
+    from psycopg.errors import InsufficientPrivilege, UndefinedColumn, UndefinedTable
 
     available = conn.execute("""SELECT has_schema_privilege('fx','USAGE') AS usable,
       EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -181,7 +184,7 @@ def read_activated_price(conn, master_id, offers, now, prices):
         with conn.transaction():
             state = conn.execute("""SELECT active_calculation_id,target_vector_digest FROM fx.fx_calculation_states
                WHERE master_product_id=%s AND sale_currency='RUB' AND state='CURRENT'""", (master_id,)).fetchone()
-            if state is None or _mixed_eligible(conn,master_id,offers,now):
+            if state is None or _mixed_eligible(conn,offers):
                 return None
             calc = state["active_calculation_id"]
             proof = _live_proof(conn,master_id,calc,now)
@@ -197,5 +200,5 @@ def read_activated_price(conn, master_id, offers, now, prices):
                 return None
             return next(({**row,"retail_price":price,"price_status":"active"} for row in offers
                          if row["offer_id"]==chosen.offer_id), None)
-    except (InsufficientPrivilege, UndefinedTable):
+    except (InsufficientPrivilege, UndefinedColumn, UndefinedTable):
         return None
