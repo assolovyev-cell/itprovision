@@ -5,6 +5,9 @@ import os
 from pathlib import Path
 import unittest
 
+import psycopg
+from psycopg.rows import dict_row
+
 from db import connect, require_test_target
 from fx_scope_proof import policy_vector, scope_snapshot
 from tests import fx_batch_postgres
@@ -59,6 +62,20 @@ class ScopePostgres(unittest.TestCase):
             inherited,_ = policy_vector(conn,sid,rows)
             self.assertEqual(dict(dict(inherited.values)["risk"])["rise_percent"],3)
             self.assertNotEqual(vector.diagnostic_digest,inherited.diagnostic_digest)
+            conn.execute("""GRANT SELECT ON fx.fx_risk_policy_current,fx.fx_risk_policy_versions,
+                fx.fx_recalculation_policy_current,fx.fx_recalculation_policy_versions,
+                fx.fx_notification_policy_current,fx.fx_notification_policy_versions,
+                fx.fx_poll_policy_current,fx.fx_poll_policy_versions TO fx_proof_reader""")
+        with psycopg.connect(os.environ["DATABASE_URL"],user="fx_proof_reader",
+                             password=os.environ["FX_PROOF_READER_PASSWORD"],row_factory=dict_row) as reader:
+            reader.read_only = True
+            visible,_ = policy_vector(reader,sid,rows)
+            self.assertEqual(visible.diagnostic_digest,inherited.diagnostic_digest)
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            with psycopg.connect(os.environ["DATABASE_URL"],user="fx_proof_reader",
+                                 password=os.environ["FX_PROOF_READER_PASSWORD"]) as reader:
+                reader.execute("DELETE FROM fx.fx_risk_policy_current")
+
 
 
 if __name__ == "__main__":

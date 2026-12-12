@@ -112,10 +112,9 @@ def activate_calculation(master_id, calculation_id):
 
     require_test_target()
     with connect(purpose="integration", repeatable_read=True) as conn:
-        conn.execute("SELECT id FROM fx.fx_publication_candidate WHERE id=1").fetchone()
         # Берём до первого чтения также блокировку финансовых входов от
         # конкурентного изменения. Консервативно для одноразового кандидата.
-        conn.execute("""LOCK TABLE fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
+        conn.execute("""LOCK TABLE fx.fx_publication_candidate,fx.fx_scopes,fx.fx_risk_states,fx.fx_risk_policy_current,
                      fx.fx_recalculation_policy_current,fx.fx_notification_policy_current,fx.fx_poll_policy_current,
                      public.pricing_rules,public.finance_tax_profiles,public.supplier_offer_stocks,
                      public.suppliers,public.master_categories,public.master_product_categories,
