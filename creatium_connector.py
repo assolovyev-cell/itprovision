@@ -147,10 +147,21 @@ _RETAIL_SQL = """SELECT pp.master_product_id,pp.selected_offer_id,pp.retail_pric
         WHERE pp.status='active' AND pp.selected_offer_id IS NOT NULL"""
 
 
-def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: datetime, retail_prices=None):
+def _fx_schema_present(conn):
+    row = conn.execute("SELECT pg_catalog.to_regnamespace('fx') IS NOT NULL AS present").fetchone()
+    return row is None or row["present"] is not False
+
+
+def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: datetime, retail_prices=None, *, fx_schema_present=None):
     if not rows: return None
     fallback = _request_offer(rows)
     if currency.upper() != "RUB":
+        return fallback
+    # Схема кандидата не содержит доверенного контракта допуска. Отсутствие
+    # состояния PRODUCT и других областей не доказывает, что они разрешают цену.
+    if fx_schema_present is None:
+        fx_schema_present = _fx_schema_present(conn)
+    if fx_schema_present:
         return fallback
     _, meta = _load_candidates(conn, master_id, now)
     eligible = {r["offer_id"]:r for r in rows}
@@ -161,10 +172,6 @@ def _select_offer(conn, master_id: int, rows: list[dict], currency: str, now: da
     if {c.offer_id for _, c in domestic} | {c.offer_id for c in foreign} != set(eligible):
         return fallback
     if foreign:
-        # Пока FX-схема не подключена к Publisher, нельзя доказать отсутствие
-        # применимых блокировок из этой схемы. Смешанный выбор закрывается.
-        if conn.execute("SELECT to_regnamespace('fx') IS NOT NULL AS present").fetchone()["present"]:
-            return fallback
         foreign_suppliers = {c.supplier_id for _, c in meta if c.currency != "RUB"}
         if not domestic or any(
             c.supplier_id in foreign_suppliers or not _native_rub(row, c)
@@ -242,11 +249,13 @@ def _product_rows(conn, *, include_properties=False):
         (product_ids,)).fetchall() if product_ids else []
     content_by_product={int(r["master_product_id"]):r["properties"] for r in content_rows}
     output = []
+    fx_schema_present = _fx_schema_present(conn) if offers_by_product else None
     for product in products:
         product = dict(product)
         offers = offers_by_product.get(int(product["id"]),[])
         chosen = _select_offer(conn, product["id"], offers, currency, now,
-                               retail_prices=retail_by_product.get(int(product["id"]),{}))
+                               retail_prices=retail_by_product.get(int(product["id"]),{}),
+                               fx_schema_present=fx_schema_present)
         if not chosen:
             continue
         properties=content_by_product.get(int(product["id"]),[])
